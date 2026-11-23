@@ -1,0 +1,29 @@
+{
+  "_說明": [
+    "國睿的規則，照口述寫成參數。改這裡不改程式。",
+    "退場 = MACD 退潮 且 RSI 一波比一波低；進場 = 回到 5 年線；平時不判高點。",
+    "均線以『期數』計：月線 60=5年、120=10年、240=20年（120 個月是 10 年不是 5 年）。",
+    "exit.macd_within_bars=1 是原始規則（兩條件同一根）；改 3 或 6 = MACD 退潮在最近 N 根內出現過即可。",
+    "exit.stop_below_ma=null 是原始規則（無停損）；填 120 = 收盤跌破 10 年線停損（選用，非原始規則）。"
+  ],
+  "timeframe": "M",
+  "ma_windows": [60, 120, 240],
+  "ma_labels": {"60": "5年線", "120": "10年線", "240": "20年線"},
+  "support_ma": 60,
+  "macd": {"fast": 12, "slow": 26, "signal": 9},
+  "macd_fade": {"mode": "hist_decline", "bars": 2, "require_positive_start": true},
+  "rsi": {"period": 14},
+  "rsi_lower_highs": {
+    "pivot_left": 2, "pivot_right": 2,
+    "min_peak_rsi": 50.0,
+    "max_age_bars": 6,
+    "require_price_higher": false
+  },
+  "exit": {
+    "macd_within_bars": 1,
+    "stop_below_ma": null
+  },
+  "entry": {"mode": "touch_or_reclaim", "touch_tolerance_pct": 1.0, "use_low": true, "initial_position": "flat"},
+  "execution": {"fill": "next_open", "fee_bps": 0.0, "slippage_bps": 0.0},
+  "start_cash": 1000000
+}

@@ -1,0 +1,143 @@
+"""CLI 入口。
+
+  aimake-taiex fetch   [--source twse|stooq|yahoo|csv] [--csv 檔] [--since YYYY-MM-DD] [--pause 秒]
+  aimake-taiex status  [--tf M|W] [--config strategy.json]       # 最新一根的狀態（不回測）
+  aimake-taiex backtest [--tf M|W] [--config strategy.json] [--png] [--outdir output]
+  aimake-taiex demo    [--tf M|W] [--png]                         # 合成資料跑完整管線
+  aimake-taiex selftest                                           # 等同 pytest -q tests/
+
+python -m aimake_taiex ... 亦可。
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+
+from . import __version__, backtest, data, report, signals
+from .indicators import resample_ohlc
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+
+def _load_daily(args) -> pd.DataFrame:
+    if getattr(args, "csv", None) and getattr(args, "source", None) in (None, "csv"):
+        return data.import_csv(args.csv)
+    df = data.load_cache(Path(args.cache))
+    if df is None or df.empty:
+        raise SystemExit(f"沒有快取 {args.cache}。先跑：aimake-taiex fetch --source twse（或 stooq／yahoo／csv）")
+    return df
+
+
+def _pipeline(daily: pd.DataFrame, tf: str, cfg: dict):
+    bars = resample_ohlc(daily, tf)
+    sig = signals.compute(bars, cfg)
+    res = backtest.run(sig, cfg)
+    return bars, sig, res
+
+
+def cmd_fetch(args) -> int:
+    data.fetch(args.source, csv_path=args.csv, since=args.since, pause=args.pause, cache=Path(args.cache))
+    return 0
+
+
+def cmd_status(args) -> int:
+    cfg = signals.load_config(args.config)
+    daily = _load_daily(args)
+    bars, sig, res = _pipeline(daily, args.tf, cfg)
+    print(data.coverage(daily))
+    print(report.status_block(res.frame, cfg))
+    return 0
+
+
+def _run_and_write(daily: pd.DataFrame, args, cfg: dict, stem_prefix: str) -> int:
+    bars, sig, res = _pipeline(daily, args.tf, cfg)
+    cov = data.coverage(daily)
+    md = report.to_markdown(res, cov, args.tf)
+    stem = f"{datetime.now():%Y%m%d}_{stem_prefix}_{args.tf.upper()}"
+    paths = report.write_outputs(res, Path(args.outdir), stem, md)
+    if args.png:
+        from .plot import plot
+        paths["png"] = plot(res.frame, cfg, Path(args.outdir) / f"{stem}.png",
+                            title=f"{stem_prefix} {args.tf.upper()} - SMA / MACD / RSI")
+    print(cov)
+    print(md.split("## 規則")[0].strip())
+    m, b = res.metrics, res.benchmark
+    print(f"\n策略  總報酬 {m.get('total_return_pct')}%  年化 {m.get('cagr_pct')}%  MDD {m.get('max_drawdown_pct')}%  "
+          f"持有比 {m.get('exposure_pct')}%  交易 {m.get('trades_closed')} 筆")
+    print(f"買持  總報酬 {b.get('total_return_pct')}%  年化 {b.get('cagr_pct')}%  MDD {b.get('max_drawdown_pct')}%")
+    print("\n" + report.status_block(res.frame, cfg))
+    print("\n輸出：")
+    for k, p in paths.items():
+        print(f"  {k:8s} {p}")
+    return 0
+
+
+def cmd_backtest(args) -> int:
+    cfg = signals.load_config(args.config)
+    daily = _load_daily(args)
+    return _run_and_write(daily, args, cfg, "TAIEX")
+
+
+def cmd_demo(args) -> int:
+    from .synth import synthetic_daily
+    cfg = signals.load_config(args.config)
+    daily = synthetic_daily(seed=args.seed)
+    print("⚠ 合成資料 demo：數字沒有任何現實意義，只證明管線會跑。")
+    return _run_and_write(daily, args, cfg, "SYNTH")
+
+
+def cmd_selftest(args) -> int:
+    import subprocess
+    tests = Path(__file__).resolve().parent.parent / "tests"
+    return subprocess.call([sys.executable, "-m", "pytest", "-q", str(tests)])
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="aimake-taiex", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--version", action="version", version=__version__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    def common(sp, with_source=False):
+        sp.add_argument("--tf", default="M", choices=["M", "W", "D", "m", "w", "d"], help="時間框架：M 月（預設）／W 週／D 日")
+        sp.add_argument("--config", default=None, help="strategy.json（缺＝內建預設）")
+        sp.add_argument("--cache", default=str(data.CACHE), help="日資料快取 CSV")
+        sp.add_argument("--csv", default=None, help="直接用這個 CSV 當日資料（不讀快取）")
+        sp.add_argument("--outdir", default="output")
+        sp.add_argument("--png", action="store_true", help="另存圖（需 matplotlib）")
+
+    f = sub.add_parser("fetch", help="抓日資料進快取")
+    f.add_argument("--source", default="twse", choices=["twse", "stooq", "yahoo", "csv"])
+    f.add_argument("--csv", default=None)
+    f.add_argument("--since", default=None, help="twse 起抓年月日（預設：有快取就增量、沒有就 1999-01-01）")
+    f.add_argument("--pause", type=float, default=3.0, help="twse 每請求間隔秒")
+    f.add_argument("--cache", default=str(data.CACHE))
+    f.set_defaults(func=cmd_fetch)
+
+    s = sub.add_parser("status", help="最新狀態")
+    common(s)
+    s.set_defaults(func=cmd_status)
+
+    b = sub.add_parser("backtest", help="回測並出報表")
+    common(b)
+    b.set_defaults(func=cmd_backtest)
+
+    d = sub.add_parser("demo", help="合成資料跑一遍")
+    common(d)
+    d.add_argument("--seed", type=int, default=7)
+    d.set_defaults(func=cmd_demo)
+
+    t = sub.add_parser("selftest", help="跑 tests/")
+    t.set_defaults(func=cmd_selftest)
+    return p
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.func(args)

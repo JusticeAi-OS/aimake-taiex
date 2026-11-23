@@ -1,0 +1,10 @@
+# 資料快取與產出（可重建，不進 git）
+data/
+output/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+.DS_Store
+Thumbs.db
