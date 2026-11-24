@@ -20,12 +20,31 @@ def _fmt(v, nd=0):
     return str(v)
 
 
-def status_block(frame: pd.DataFrame, cfg: dict) -> str:
+def bar_is_complete(last_date: pd.Timestamp, timeframe: str, today: pd.Timestamp | None = None) -> bool:
+    """最後一根 K 收了沒：該期（月／週）的日曆終點已過＝收了。
+    台股假日會讓「最後交易日≠月底」，所以不用「是不是月底」判，用「今天過了那個月沒有」判。"""
+    today = pd.Timestamp(today or pd.Timestamp.today()).normalize()
+    tf = timeframe.upper()[0]
+    if tf == "M":
+        period_end = (last_date + pd.offsets.MonthEnd(0)).normalize()
+    elif tf == "W":
+        period_end = (last_date + pd.offsets.Week(weekday=4)).normalize() if last_date.weekday() != 4 else last_date.normalize()
+    else:
+        return True
+    return today > period_end
+
+
+def status_block(frame: pd.DataFrame, cfg: dict, timeframe: str = "M") -> str:
     """最新一根 K 的狀態：三條線在哪、MACD／RSI 兩條件各自成不成立。"""
     last = frame.iloc[-1]
     d = frame.index[-1]
     sup = int(cfg["support_ma"])
     lines = [f"### 最新狀態（{d:%Y-%m-%d} 收盤 {_fmt(float(last['close']), 0)}）", ""]
+    if not bar_is_complete(d, timeframe):
+        unit = {"M": "月", "W": "週"}.get(timeframe.upper()[0], "期")
+        lines.append(f"> ⚠ **本{unit}尚未收盤**：以下是用截至 {d:%m-%d} 的盤中／暫收值算的，{unit}底前都會變。"
+                     f"規則是收盤才算數，別拿這格當訊號。")
+        lines.append("")
     lines.append("| 線 | 值 | 收盤相對 |")
     lines.append("|---|---:|---|")
     for w in cfg["ma_windows"]:
@@ -33,10 +52,10 @@ def status_block(frame: pd.DataFrame, cfg: dict) -> str:
         v = last.get(f"ma{w}")
         label = cfg.get("ma_labels", {}).get(str(w), f"{w}期線")
         if v is None or pd.isna(v):
-            lines.append(f"| {label}（{w}） | 資料不足 | — |")
+            lines.append(f"| {label} | 資料不足 | — |")
         else:
             rel = (float(last["close"]) / float(v) - 1) * 100
-            lines.append(f"| {label}（{w}） | {_fmt(float(v), 0)} | {rel:+.1f}% |")
+            lines.append(f"| {label} | {_fmt(float(v), 0)} | {rel:+.1f}% |")
     lines.append("")
     pos = "持有" if int(last.get("position", 0)) == 1 else "空手"
     pend = last.get("pending_order", "")
@@ -58,7 +77,7 @@ def to_markdown(res: Result, coverage_line: str, timeframe: str) -> str:
     L.append(f"# aimake-taiex 回測報告（{ {'M':'月線','W':'週線','D':'日線'}.get(timeframe.upper(), timeframe) }）")
     L.append("")
     L.append(f"> {coverage_line}")
-    L.append(f"> 可交易起點 {m.get('tradable_from','—')}（最長均線暖機完）；指標值皆以該期收盤計算，成交於 `{cfg['execution']['fill']}`。")
+    L.append(f"> 可交易起點 {m.get('tradable_from','—')}（支撐線＋MACD＋RSI 暖機完；只拿來看的長均線資料不足時為空）；指標值皆以該期收盤計算，成交於 `{cfg['execution']['fill']}`。")
     L.append("> 本報告是機器依規則計算的結果，不是投資建議；規則與參數見下表，改 strategy.json 即改規則。")
     L.append("")
     L.append("## 規則")
@@ -105,12 +124,12 @@ def to_markdown(res: Result, coverage_line: str, timeframe: str) -> str:
                      if pd.notna(r["exit_date"]) else
                      f"| {i+1} | {pd.Timestamp(r['entry_date']):%Y-%m-%d} | {_fmt(float(r['entry_price']),0)} | （持有中） | — | — | — | {r['reason']} |")
     L.append("")
-    L.append(status_block(res.frame, cfg))
+    L.append(status_block(res.frame, cfg, timeframe))
     L.append("")
     L.append("## 已知限制")
     L.append("")
     L.append(f"- RSI 波峰要等右側 {rl['pivot_right']} 根走完才確認：月線＝晚 {rl['pivot_right']} 個月知道。這是不偷看未來的代價，不是 bug。")
-    L.append("- 均線用期數不用年：60 根月 K ＝ 5 年、120 ＝ 10 年、240 ＝ 20 年。")
+    L.append(f"- 均線以年設定、依時間框架換算根數（本報告 {cfg['ma_windows']} 根）；資料不夠長的線整欄為空，不補。")
     L.append("- 指數不能直接買賣；費用與滑價依你實際標的（0050／期貨）自填 `execution.fee_bps`。")
     L.append("- 只有收盤價的資料來源，「觸線」用收盤代最低價，會少抓盤中觸線。")
     return "\n".join(L)

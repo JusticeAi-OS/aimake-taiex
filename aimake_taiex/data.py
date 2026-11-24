@@ -157,7 +157,10 @@ def parse_csv_text(text: str) -> pd.DataFrame:
                 break
     if "date" not in found or "close" not in found:
         raise ValueError(f"CSV 認不出 date／close 欄位，現有欄位：{list(raw.columns)}")
-    out = pd.DataFrame(index=pd.to_datetime(raw[found["date"]].astype(str).str.strip(), errors="coerce"))
+    # Google Sheets GOOGLEFINANCE 匯出的日期長這樣：「2008/10/2 下午 1:30:00」——先把日期部分切出來
+    dstr = raw[found["date"]].astype(str).str.strip().str.extract(r"^(\d{4}[/-]\d{1,2}[/-]\d{1,2})", expand=False)
+    dstr = dstr.fillna(raw[found["date"]].astype(str).str.strip())
+    out = pd.DataFrame(index=pd.to_datetime(dstr, errors="coerce"))
     out.index.name = "date"
     for std in ("open", "high", "low", "close"):
         if std in found:

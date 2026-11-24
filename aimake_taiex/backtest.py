@@ -60,11 +60,17 @@ def run(sig: pd.DataFrame, cfg: dict[str, Any]) -> Result:
 
     df = sig.copy()
     n = len(df)
-    # 可交易起點＝所有指標都暖機完的第一根（最長 MA 決定）
-    warm_cols = [c for c in df.columns if c.startswith("ma")] + ["macd_hist", "rsi"]
+    # 可交易起點＝「規則用到的」指標都暖機完的第一根：支撐線（進場用）、MACD、RSI。
+    # 其他只拿來看的長均線（10／20 年線）資料不夠就讓它 NaN，不該因此整段不能回測
+    # ——Google Finance 的加權指數只從 2008-10 起，240 月線永遠算不出來，實錘。
+    sup = int(cfg.get("support_ma", 60))
+    warm_cols = [f"ma{sup}", "macd_hist", "rsi"]
+    stop_ma = (cfg.get("exit") or {}).get("stop_below_ma")
+    if stop_ma and f"ma{int(stop_ma)}" in df.columns:
+        warm_cols.append(f"ma{int(stop_ma)}")
     valid = df[warm_cols].notna().all(axis=1)
     if not valid.any():
-        raise ValueError("資料不足：最長均線都還沒暖機完，沒有任何可交易的 K 棒")
+        raise ValueError(f"資料不足：{warm_cols} 都還沒暖機完，沒有任何可交易的 K 棒")
     start_i = int(np.argmax(valid.to_numpy()))
 
     pos = np.zeros(n, dtype=int)

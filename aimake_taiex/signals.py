@@ -22,9 +22,15 @@ from . import indicators as ind
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "timeframe": "M",
-    "ma_windows": [60, 120, 240],
-    "ma_labels": {"60": "5年線", "120": "10年線", "240": "20年線"},
-    "support_ma": 60,
+    # 均線以「年」設定，依時間框架換算成根數：月 ×12、週 ×52、日 ×245（台股一年約 245 個交易日）。
+    # 事故來源：第一版寫死 60 根，月線是 5 年沒錯，切到週線就變成 1.15 年線還掛著「5年線」的名字。
+    "ma_years": [5, 10, 20],
+    "support_years": 5,
+    "bars_per_year": {"M": 12, "W": 52, "D": 245},
+    # 直接給根數也行（ma_windows／support_ma），給了就以根數為準、不再換算。
+    "ma_windows": None,
+    "ma_labels": {},
+    "support_ma": None,
     "macd": {"fast": 12, "slow": 26, "signal": 9},
     "macd_fade": {"mode": "hist_decline", "bars": 2, "require_positive_start": True},
     "rsi": {"period": 14},
@@ -53,8 +59,36 @@ def load_config(path: str | Path | None) -> dict[str, Any]:
             cfg[k].update(v)
         else:
             cfg[k] = v
-    if int(cfg["support_ma"]) not in [int(x) for x in cfg["ma_windows"]]:
-        cfg["ma_windows"] = sorted(set(int(x) for x in cfg["ma_windows"]) | {int(cfg["support_ma"])})
+    return cfg
+
+
+def resolve_windows(cfg: dict[str, Any], timeframe: str | None = None) -> dict[str, Any]:
+    """把 ma_years／support_years 換算成當前時間框架的根數，寫回 ma_windows／support_ma／ma_labels。
+
+    使用者若明給 ma_windows（根數），尊重它、不換算。回傳同一個 dict（就地改）。
+    """
+    tf = (timeframe or cfg.get("timeframe") or "M").upper()[0]
+    cfg["timeframe"] = tf
+    bpy = int(cfg.get("bars_per_year", {}).get(tf, {"M": 12, "W": 52, "D": 245}[tf]))
+    unit = {"M": "月", "W": "週", "D": "日"}[tf]
+    if cfg.get("ma_windows"):
+        cfg["ma_windows"] = [int(x) for x in cfg["ma_windows"]]
+        if cfg.get("support_ma") is None:
+            cfg["support_ma"] = cfg["ma_windows"][0]
+        labels = dict(cfg.get("ma_labels") or {})
+        for w in cfg["ma_windows"]:
+            labels.setdefault(str(w), f"{w}{unit}線")
+        cfg["ma_labels"] = labels
+    else:
+        years = [float(y) for y in cfg.get("ma_years", [5, 10, 20])]
+        sy = float(cfg.get("support_years", years[0]))
+        if sy not in years:
+            years = sorted(set(years) | {sy})
+        cfg["ma_windows"] = [int(round(y * bpy)) for y in years]
+        cfg["support_ma"] = int(round(sy * bpy))
+        cfg["ma_labels"] = {str(int(round(y * bpy))): f"{y:g}年線（{int(round(y * bpy))}{unit}）" for y in years}
+    if int(cfg["support_ma"]) not in cfg["ma_windows"]:
+        cfg["ma_windows"] = sorted(set(cfg["ma_windows"]) | {int(cfg["support_ma"])})
     return cfg
 
 
@@ -139,6 +173,8 @@ def entry_signal(bars: pd.DataFrame, ma: pd.Series, *, mode: str, touch_toleranc
 
 def compute(bars: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
     """輸入週／月 K（open/high/low/close），輸出含所有指標與訊號欄位的表。"""
+    if not cfg.get("ma_windows") or cfg.get("support_ma") is None:
+        resolve_windows(cfg)
     out = bars.copy()
     close = out["close"]
     for w in cfg["ma_windows"]:

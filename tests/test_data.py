@@ -48,3 +48,10 @@ def test_merge_and_cache_roundtrip(tmp_path):
     p = data.save_cache(m, tmp_path / "c.csv")
     back = data.load_cache(p)
     assert len(back) == 3 and "只有收盤" in data.coverage(back)
+
+
+def test_parse_csv_googlefinance_chinese_ampm_time():
+    text = "Date,Open,High,Low,Close,Volume\n2008/10/2 下午 1:30:00,5764.01,5840.09,5656.54,5703.72,0\n2008/10/3 下午 1:30:00,5703.72,5814.31,5558.35,5742.23,0\n"
+    df = data.parse_csv_text(text)
+    assert list(df.index) == [pd.Timestamp("2008-10-02"), pd.Timestamp("2008-10-03")]
+    assert df.iloc[1]["low"] == 5558.35

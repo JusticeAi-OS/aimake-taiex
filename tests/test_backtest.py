@@ -77,3 +77,22 @@ def test_all_nan_raises():
     s["ma60"] = np.nan
     with pytest.raises(ValueError):
         bt.run(s, _cfg())
+
+
+def test_display_only_long_ma_nan_does_not_block_trading():
+    s = _sig()
+    s["ma240"] = np.nan  # 只拿來看的 20 年線整欄算不出來
+    cfg = _cfg(); cfg["ma_windows"] = [60, 240]
+    res = bt.run(s, cfg)
+    assert res.metrics["trades_closed"] == 1
+
+
+def test_bar_is_complete_month_and_week():
+    from aimake_taiex.report import bar_is_complete
+    import pandas as pd
+    assert bar_is_complete(pd.Timestamp("2026-10-30"), "M", today=pd.Timestamp("2026-11-24"))
+    assert not bar_is_complete(pd.Timestamp("2026-11-24"), "M", today=pd.Timestamp("2026-11-24"))
+    assert not bar_is_complete(pd.Timestamp("2026-11-24"), "M", today=pd.Timestamp("2026-11-30"))
+    assert bar_is_complete(pd.Timestamp("2026-11-24"), "M", today=pd.Timestamp("2026-12-01"))
+    assert bar_is_complete(pd.Timestamp("2026-11-20"), "W", today=pd.Timestamp("2026-11-24"))   # 上週五
+    assert not bar_is_complete(pd.Timestamp("2026-11-24"), "W", today=pd.Timestamp("2026-11-25"))  # 本週二，週五未到

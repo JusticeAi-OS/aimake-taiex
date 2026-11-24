@@ -113,7 +113,7 @@ def test_no_lookahead_signals_identical_when_series_truncated():
 def test_load_config_merges_and_forces_support_in_windows(tmp_path):
     p = tmp_path / "s.json"
     p.write_text('{"support_ma": 48, "ma_windows": [120], "macd_fade": {"bars": 3}}', encoding="utf-8")
-    cfg = sg.load_config(p)
+    cfg = sg.resolve_windows(sg.load_config(p), "M")
     assert 48 in cfg["ma_windows"] and 120 in cfg["ma_windows"]
     assert cfg["macd_fade"]["bars"] == 3 and cfg["macd_fade"]["mode"] == "hist_decline"
     assert cfg["rsi"]["period"] == 14
@@ -152,3 +152,22 @@ def test_exit_stop_below_ma_adds_reason_and_fires_when_below():
     assert (out.loc[below, "exit_signal"]).all()
     assert set(out.loc[below & ~(out["macd_fading"] & out["rsi_lower_highs"]), "exit_reason"]) == {"stop_below_ma120"}
     assert (out.loc[~out["exit_signal"], "exit_reason"] == "").all()
+
+
+# ── 年→根 換算 ──────────────────────────────────────────────────────────
+def test_resolve_windows_by_timeframe():
+    m = sg.resolve_windows(sg.load_config(None), "M")
+    assert m["ma_windows"] == [60, 120, 240] and m["support_ma"] == 60
+    assert m["ma_labels"]["60"].startswith("5年線")
+    w = sg.resolve_windows(sg.load_config(None), "W")
+    assert w["ma_windows"] == [260, 520, 1040] and w["support_ma"] == 260
+    d = sg.resolve_windows(sg.load_config(None), "D")
+    assert d["support_ma"] == 1225
+
+
+def test_explicit_bars_are_not_rescaled():
+    cfg = sg.load_config(None)
+    cfg["ma_windows"] = [60, 120]; cfg["support_ma"] = 60
+    w = sg.resolve_windows(cfg, "W")
+    assert w["ma_windows"] == [60, 120] and w["support_ma"] == 60
+    assert w["ma_labels"]["60"] == "60週線"

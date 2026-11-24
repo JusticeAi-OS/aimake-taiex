@@ -36,6 +36,7 @@ def _load_daily(args) -> pd.DataFrame:
 
 
 def _pipeline(daily: pd.DataFrame, tf: str, cfg: dict):
+    signals.resolve_windows(cfg, tf)
     bars = resample_ohlc(daily, tf)
     sig = signals.compute(bars, cfg)
     res = backtest.run(sig, cfg)
@@ -52,7 +53,7 @@ def cmd_status(args) -> int:
     daily = _load_daily(args)
     bars, sig, res = _pipeline(daily, args.tf, cfg)
     print(data.coverage(daily))
-    print(report.status_block(res.frame, cfg))
+    print(report.status_block(res.frame, cfg, args.tf))
     return 0
 
 
@@ -72,7 +73,7 @@ def _run_and_write(daily: pd.DataFrame, args, cfg: dict, stem_prefix: str) -> in
     print(f"\n策略  總報酬 {m.get('total_return_pct')}%  年化 {m.get('cagr_pct')}%  MDD {m.get('max_drawdown_pct')}%  "
           f"持有比 {m.get('exposure_pct')}%  交易 {m.get('trades_closed')} 筆")
     print(f"買持  總報酬 {b.get('total_return_pct')}%  年化 {b.get('cagr_pct')}%  MDD {b.get('max_drawdown_pct')}%")
-    print("\n" + report.status_block(res.frame, cfg))
+    print("\n" + report.status_block(res.frame, cfg, args.tf))
     print("\n輸出：")
     for k, p in paths.items():
         print(f"  {k:8s} {p}")
