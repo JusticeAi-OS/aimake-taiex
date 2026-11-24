@@ -1,0 +1,13 @@
+[Unit]
+Description=aimake-taiex web (127.0.0.1:8014; put a reverse proxy in front)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/aimake-taiex
+ExecStart=/usr/bin/python3 -m aimake_taiex web --host 127.0.0.1 --port 8014 --config strategy.json
+Restart=on-failure
+User=aimake
+
+[Install]
+WantedBy=multi-user.target

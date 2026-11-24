@@ -1,0 +1,8 @@
+# 最小範例：自動 TLS ＋ basic auth → 127.0.0.1:8014
+# 產生密碼雜湊：caddy hash-password
+taiex.example.com {
+    basicauth {
+        guorui JDJhJDE0J...replace-with-hash...
+    }
+    reverse_proxy 127.0.0.1:8014
+}

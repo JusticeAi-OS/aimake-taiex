@@ -27,6 +27,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "ma_years": [5, 10, 20],
     "support_years": 5,
     "bars_per_year": {"M": 12, "W": 52, "D": 245},
+    # 每個時間框架可各自指定根數（瀏覽器介面改的就是這一塊）；有指定的框架以此為準，沒指定的用年換算。
+    # 日線預設＝台股慣用 20／60／120／240（月／季／半年／年線），支撐線＝年線；日線不是主用框架，只是看。
+    "timeframes": {
+        "D": {"ma": [20, 60, 120, 240], "support": 240},
+    },
     # 直接給根數也行（ma_windows／support_ma），給了就以根數為準、不再換算。
     "ma_windows": None,
     "ma_labels": {},
@@ -71,13 +76,19 @@ def resolve_windows(cfg: dict[str, Any], timeframe: str | None = None) -> dict[s
     cfg["timeframe"] = tf
     bpy = int(cfg.get("bars_per_year", {}).get(tf, {"M": 12, "W": 52, "D": 245}[tf]))
     unit = {"M": "月", "W": "週", "D": "日"}[tf]
+    per_tf = (cfg.get("timeframes") or {}).get(tf)
+    if per_tf and per_tf.get("ma") and not cfg.get("ma_windows"):
+        cfg["ma_windows"] = [int(x) for x in per_tf["ma"]]
+        cfg["support_ma"] = int(per_tf.get("support") or cfg["ma_windows"][0])
+        cfg["ma_labels"] = dict(per_tf.get("labels") or {})
     if cfg.get("ma_windows"):
         cfg["ma_windows"] = [int(x) for x in cfg["ma_windows"]]
         if cfg.get("support_ma") is None:
             cfg["support_ma"] = cfg["ma_windows"][0]
         labels = dict(cfg.get("ma_labels") or {})
         for w in cfg["ma_windows"]:
-            labels.setdefault(str(w), f"{w}{unit}線")
+            yrs = w / bpy
+            labels.setdefault(str(w), f"{yrs:g}年線（{w}{unit}）" if abs(yrs - round(yrs)) < 1e-9 and yrs >= 1 else f"{w}{unit}線")
         cfg["ma_labels"] = labels
     else:
         years = [float(y) for y in cfg.get("ma_years", [5, 10, 20])]

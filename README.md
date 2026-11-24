@@ -55,6 +55,9 @@ python -m aimake_taiex status --config strategy.json
 python -m aimake_taiex backtest --config strategy.json --png
 python -m aimake_taiex backtest --tf W --config strategy.json   # 週線
 
+# 4. 瀏覽器介面：日／週／月切換、←→ 平移、每個框架的均線根數都在頁面上設
+python -m aimake_taiex web --config strategy.json        # → http://127.0.0.1:8014/
+
 # 不抓資料也能看管線會不會跑（合成資料，數字無意義）
 python -m aimake_taiex demo --png
 
@@ -92,6 +95,17 @@ python -m aimake_taiex selftest        # = pytest -q tests/
 
 **讀法**：月線上這套規則 4 筆交易都在大波段裡，退場後指數確實都回落過；**但 4 筆就是 4 筆**，不是統計。週線上同樣的規則太敏感，MACD 退潮與 RSI 波峰在週線頻繁出現，26% 的時間在場、整段 2023–2026 都空手——規則是為月線設計的，直接套週線不成立。報表末行「最新狀態」若當期尚未收盤會標 ⚠，那格不是訊號。
 
+## 瀏覽器介面
+
+![web](docs/screenshot_web_M.png)
+
+- 鍵 `1`/`2`/`3` 切日／週／月；`←`/`→` 平移（Shift 快移）；`End` 回最新；滾輪縮放、拖曳平移。
+- 三圖同步十字線；圖例顯示游標處的開高低收、各均線值、是否持有、是否退潮、是否一波比一波低。
+- 右欄「設定」：**每個框架各自**的均線根數與支撐線（頁面會換算成約幾年）、MACD／RSI 參數、退潮口徑、波峰參數、
+  停損、進場模式、成交方式、費用。「套用」只存這個瀏覽器；「存成預設」把**均線根數與支撐線**寫回 `strategy.json` 的 `timeframes`。
+- 頁面不算指標：全部問 `/api/series`，與 CLI 報表同一份引擎。圖表用內嵌的 TradingView Lightweight Charts（Apache-2.0），離線可開。
+- 預設只綁 127.0.0.1，沒有登入；要放到對外主機見 `deploy/what.md`。
+
 ## 回測怎麼算
 
 - 只做多／空手，一次全倉，無槓桿、無放空。
@@ -113,6 +127,8 @@ python -m aimake_taiex selftest        # = pytest -q tests/
 
 ## 專案結構
 
+規則與紀律在 [`CONSTITUTION.md`](CONSTITUTION.md)（謹慎與風險版憲法），當下戰況在 [`CLAUDE.md`](CLAUDE.md)，每個部分的 what／why／刻意不做在各自的 `what.md`。
+
 ```
 aimake_taiex/
   data.py        抓資料／匯入 CSV／快取／覆蓋率聲明
@@ -123,8 +139,10 @@ aimake_taiex/
   plot.py        三欄圖（選用 matplotlib）
   synth.py       合成測試資料
   cli.py         命令列
-strategy.json    規則參數（改這裡不改程式）
-tests/           36 項測試：手算對照、負向控制組、不偷看未來（截斷序列訊號逐根相同）
+  web/           瀏覽器介面（stdlib http.server＋內嵌 lightweight-charts）
+deploy/          對外主機每日排程與服務骨架（未實跑）
+strategy.json    規則參數（改這裡不改程式）；timeframes 區＝各框架的均線根數
+tests/           41 項測試：手算對照、負向控制組、不偷看未來（截斷序列訊號逐根相同）
 ```
 
 ## 設計原則

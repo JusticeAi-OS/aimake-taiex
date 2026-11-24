@@ -5,17 +5,48 @@
     "均線以『年』設定，依時間框架換算根數：月線 5年=60根、10年=120根、20年=240根；週線 5年=260根。",
     "要直接指定根數就改寫成 ma_windows: [60,120,240] 與 support_ma: 60（給了根數就不換算）。",
     "exit.macd_within_bars=1 是原始規則（兩條件同一根）；改 3 或 6 = MACD 退潮在最近 N 根內出現過即可。",
-    "exit.stop_below_ma=null 是原始規則（無停損）；填 120 = 收盤跌破 10 年線停損（選用，非原始規則）。"
+    "exit.stop_below_ma=null 是原始規則（無停損）；填 120 = 收盤跌破 10 年線停損（選用，非原始規則）。",
+    "timeframes：各框架自己的均線根數（瀏覽器介面「存成預設」寫的就是這塊）；沒列的框架用 ma_years 換算。"
   ],
   "timeframe": "M",
-  "ma_years": [5, 10, 20],
+  "ma_years": [
+    5,
+    10,
+    20
+  ],
   "support_years": 5,
-  "bars_per_year": {"M": 12, "W": 52, "D": 245},
-  "macd": {"fast": 12, "slow": 26, "signal": 9},
-  "macd_fade": {"mode": "hist_decline", "bars": 2, "require_positive_start": true},
-  "rsi": {"period": 14},
+  "bars_per_year": {
+    "M": 12,
+    "W": 52,
+    "D": 245
+  },
+  "timeframes": {
+    "D": {
+      "ma": [
+        20,
+        60,
+        120,
+        240
+      ],
+      "support": 240
+    }
+  },
+  "macd": {
+    "fast": 12,
+    "slow": 26,
+    "signal": 9
+  },
+  "macd_fade": {
+    "mode": "hist_decline",
+    "bars": 2,
+    "require_positive_start": true
+  },
+  "rsi": {
+    "period": 14
+  },
   "rsi_lower_highs": {
-    "pivot_left": 2, "pivot_right": 2,
+    "pivot_left": 2,
+    "pivot_right": 2,
     "min_peak_rsi": 50.0,
     "max_age_bars": 6,
     "require_price_higher": false
@@ -24,7 +55,16 @@
     "macd_within_bars": 1,
     "stop_below_ma": null
   },
-  "entry": {"mode": "touch_or_reclaim", "touch_tolerance_pct": 1.0, "use_low": true, "initial_position": "flat"},
-  "execution": {"fill": "next_open", "fee_bps": 0.0, "slippage_bps": 0.0},
+  "entry": {
+    "mode": "touch_or_reclaim",
+    "touch_tolerance_pct": 1.0,
+    "use_low": true,
+    "initial_position": "flat"
+  },
+  "execution": {
+    "fill": "next_open",
+    "fee_bps": 0.0,
+    "slippage_bps": 0.0
+  },
   "start_cash": 1000000
 }

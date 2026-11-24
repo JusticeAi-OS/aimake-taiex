@@ -20,3 +20,6 @@ aimake-taiex = "aimake_taiex.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["aimake_taiex*"]
+
+[tool.setuptools.package-data]
+aimake_taiex = ["web/static/*"]

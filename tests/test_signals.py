@@ -161,7 +161,8 @@ def test_resolve_windows_by_timeframe():
     assert m["ma_labels"]["60"].startswith("5年線")
     w = sg.resolve_windows(sg.load_config(None), "W")
     assert w["ma_windows"] == [260, 520, 1040] and w["support_ma"] == 260
-    d = sg.resolve_windows(sg.load_config(None), "D")
+    cfg = sg.load_config(None); cfg["timeframes"] = {}   # 沒有 per-tf 設定時日線也走年換算
+    d = sg.resolve_windows(cfg, "D")
     assert d["support_ma"] == 1225
 
 
@@ -171,3 +172,12 @@ def test_explicit_bars_are_not_rescaled():
     w = sg.resolve_windows(cfg, "W")
     assert w["ma_windows"] == [60, 120] and w["support_ma"] == 60
     assert w["ma_labels"]["60"] == "60週線"
+
+
+def test_per_timeframe_bars_override_year_conversion():
+    cfg = sg.load_config(None)
+    d = sg.resolve_windows(dict(cfg), "D")
+    assert d["ma_windows"] == [20, 60, 120, 240] and d["support_ma"] == 240
+    assert d["ma_labels"]["240"] == "240日線"
+    m = sg.resolve_windows(dict(cfg), "M")
+    assert m["ma_windows"] == [60, 120, 240]  # M 沒列在 timeframes → 年換算

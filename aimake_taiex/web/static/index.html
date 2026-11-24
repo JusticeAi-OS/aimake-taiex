@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>aimake-taiex — 加權指數長週期追蹤</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">aimake-taiex <span class="sub">台灣加權指數 · 5／10／20 年線 · MACD 退潮 · RSI 一波比一波低</span></div>
+  <div class="tfs">
+    <button data-tf="D">日線 <kbd>1</kbd></button>
+    <button data-tf="W">週線 <kbd>2</kbd></button>
+    <button data-tf="M" class="on">月線 <kbd>3</kbd></button>
+  </div>
+  <div class="hint"><kbd>←</kbd><kbd>→</kbd> 平移 · <kbd>Shift</kbd>+箭頭 快移 · <kbd>End</kbd> 回最新 · 滾輪縮放 · 拖曳平移</div>
+</header>
+<div id="coverage" class="coverage">載入中…</div>
+<main>
+  <section class="charts">
+    <div class="pane price"><div class="legend" id="legend-price"></div><div id="chart-price"></div></div>
+    <div class="pane macd"><div class="legend" id="legend-macd">MACD</div><div id="chart-macd"></div></div>
+    <div class="pane rsi"><div class="legend" id="legend-rsi">RSI</div><div id="chart-rsi"></div></div>
+  </section>
+  <aside>
+    <details open class="box" id="status-box"><summary>最新狀態</summary><div id="status"></div></details>
+    <details open class="box"><summary>績效（策略 vs 買進持有）</summary><div id="metrics"></div></details>
+    <details class="box"><summary>交易明細</summary><div id="trades"></div></details>
+    <details class="box" id="settings-box"><summary>設定（目前框架）</summary>
+      <form id="settings" onsubmit="return false">
+        <fieldset><legend>均線（根數，逗號分隔）</legend>
+          <input name="ma" placeholder="60,120,240">
+          <label>支撐線（進場用）<select name="support"></select></label>
+          <div class="note" id="ma-note"></div>
+        </fieldset>
+        <fieldset><legend>MACD</legend>
+          <label>快 <input name="macd_fast" type="number" min="2" step="1"></label>
+          <label>慢 <input name="macd_slow" type="number" min="3" step="1"></label>
+          <label>訊號 <input name="macd_signal" type="number" min="2" step="1"></label>
+          <label>退潮口徑 <select name="fade_mode"><option value="hist_decline">柱連跌 N 根</option><option value="dead_cross">DIF 下穿 DEA</option><option value="dif_decline">DIF 連跌 N 根</option></select></label>
+          <label>N <input name="fade_bars" type="number" min="1" step="1"></label>
+          <label><input name="fade_pos" type="checkbox"> 須自正值退下</label>
+        </fieldset>
+        <fieldset><legend>RSI</legend>
+          <label>期數 <input name="rsi" type="number" min="2" step="1"></label>
+          <label>波峰左／右 <input name="pivot_l" type="number" min="1" step="1" class="w3"> / <input name="pivot_r" type="number" min="1" step="1" class="w3"></label>
+          <label>前峰至少 <input name="min_peak" type="number" min="0" max="100" step="1"></label>
+          <label>後峰確認 ≤ <input name="max_age" type="number" min="1" step="1"> 根</label>
+          <label><input name="price_higher" type="checkbox"> 須價格創高（教科書背離）</label>
+        </fieldset>
+        <fieldset><legend>退場 / 進場</legend>
+          <label>MACD 退潮在最近 <input name="within" type="number" min="1" step="1"> 根內即可（1＝同根）</label>
+          <label>停損：收盤跌破 <select name="stop"><option value="">無（原始規則）</option></select></label>
+          <label>進場 <select name="entry_mode"><option value="touch_or_reclaim">觸線或站回</option><option value="touch_only">只觸線</option><option value="reclaim_only">只站回</option></select></label>
+          <label>觸線容忍 % <input name="tol" type="number" min="0" step="0.1"></label>
+          <label>成交 <select name="fill"><option value="next_open">下一根開盤</option><option value="close">同根收盤</option></select></label>
+          <label>費用 bps <input name="fee" type="number" min="0" step="1"></label>
+        </fieldset>
+        <div class="btns">
+          <button id="apply" class="primary">套用</button>
+          <button id="save">存成預設（寫 strategy.json）</button>
+          <button id="reset">還原預設</button>
+        </div>
+        <div class="note" id="save-note"></div>
+      </form>
+    </details>
+    <details class="box"><summary>說明</summary>
+      <div class="note">
+        <p>指標值以該期<strong>收盤</strong>計算；最後一根若尚未收盤會標 ⚠，那格不是訊號。</p>
+        <p>RSI 波峰要等右側 N 根走完才確認，訊號標在確認那一根——不偷看未來。</p>
+        <p>設定只改「範圍」參數；每個名詞的定義寫死在程式。頁面上的數字與 <code>aimake-taiex backtest</code> 的報表同源。</p>
+        <p>圖表：<a href="https://github.com/tradingview/lightweight-charts" target="_blank" rel="noopener">TradingView Lightweight Charts</a>（Apache-2.0，內嵌）。</p>
+      </div>
+    </details>
+  </aside>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

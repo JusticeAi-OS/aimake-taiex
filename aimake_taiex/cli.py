@@ -4,6 +4,7 @@
   aimake-taiex status  [--tf M|W] [--config strategy.json]       # 最新一根的狀態（不回測）
   aimake-taiex backtest [--tf M|W] [--config strategy.json] [--png] [--outdir output]
   aimake-taiex demo    [--tf M|W] [--png]                         # 合成資料跑完整管線
+  aimake-taiex web     [--host 127.0.0.1] [--port 8014] [--config strategy.json] [--cache data/taiex_daily.csv]
   aimake-taiex selftest                                           # 等同 pytest -q tests/
 
 python -m aimake_taiex ... 亦可。
@@ -94,6 +95,12 @@ def cmd_demo(args) -> int:
     return _run_and_write(daily, args, cfg, "SYNTH")
 
 
+def cmd_web(args) -> int:
+    from .web.server import serve
+    serve(args.host, args.port, Path(args.cache), Path(args.config) if args.config else None)
+    return 0
+
+
 def cmd_selftest(args) -> int:
     import subprocess
     tests = Path(__file__).resolve().parent.parent / "tests"
@@ -133,6 +140,13 @@ def build_parser() -> argparse.ArgumentParser:
     common(d)
     d.add_argument("--seed", type=int, default=7)
     d.set_defaults(func=cmd_demo)
+
+    w = sub.add_parser("web", help="瀏覽器介面（日／週／月切換、均線可調）")
+    w.add_argument("--host", default="127.0.0.1")
+    w.add_argument("--port", type=int, default=8014)
+    w.add_argument("--config", default="strategy.json")
+    w.add_argument("--cache", default=str(data.CACHE))
+    w.set_defaults(func=cmd_web)
 
     t = sub.add_parser("selftest", help="跑 tests/")
     t.set_defaults(func=cmd_selftest)
