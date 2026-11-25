@@ -55,6 +55,10 @@ python -m aimake_taiex status --config strategy.json
 python -m aimake_taiex backtest --config strategy.json --png
 python -m aimake_taiex backtest --tf W --config strategy.json   # 週線
 
+# 3b. 「買在 5 年線以下之後會怎樣」：條件式前瞻報酬／最深再跌／回本（不是回測進出場，是回答進場點風險）
+python -m aimake_taiex risk --tf M --config strategy.json              # 支撐線＝該框架 support，前瞻 12/36/60 根
+python -m aimake_taiex risk --tf M --support 120 --horizons 12,60      # 換成 10 年線
+
 # 4. 瀏覽器介面：日／週／月切換、←→ 平移、每個框架的均線根數都在頁面上設
 python -m aimake_taiex web --config strategy.json        # → http://127.0.0.1:8014/
 
@@ -138,11 +142,12 @@ aimake_taiex/
   report.py      Markdown／CSV／JSON 報表
   plot.py        三欄圖（選用 matplotlib）
   synth.py       合成測試資料
+  risk.py        條件式前瞻報酬研究（線下買 vs 任一根買；事件數才是 n）
   cli.py         命令列
   web/           瀏覽器介面（stdlib http.server＋內嵌 lightweight-charts）
 deploy/          對外主機每日排程與服務骨架（未實跑）
 strategy.json    規則參數（改這裡不改程式）；timeframes 區＝各框架的均線根數
-tests/           41 項測試：手算對照、負向控制組、不偷看未來（截斷序列訊號逐根相同）
+tests/           44 項測試：手算對照、負向控制組、不偷看未來（截斷序列訊號逐根相同）
 ```
 
 ## 設計原則

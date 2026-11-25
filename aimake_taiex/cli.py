@@ -4,6 +4,7 @@
   aimake-taiex status  [--tf M|W] [--config strategy.json]       # 最新一根的狀態（不回測）
   aimake-taiex backtest [--tf M|W] [--config strategy.json] [--png] [--outdir output]
   aimake-taiex demo    [--tf M|W] [--png]                         # 合成資料跑完整管線
+  aimake-taiex risk    [--tf M] [--support 60] [--horizons 12,36,60] [--tol 0]   # 買在支撐線以下之後會怎樣
   aimake-taiex web     [--host 127.0.0.1] [--port 8014] [--config strategy.json] [--cache data/taiex_daily.csv]
   aimake-taiex selftest                                           # 等同 pytest -q tests/
 
@@ -95,6 +96,27 @@ def cmd_demo(args) -> int:
     return _run_and_write(daily, args, cfg, "SYNTH")
 
 
+def cmd_risk(args) -> int:
+    from . import risk
+    cfg = signals.load_config(args.config)
+    signals.resolve_windows(cfg, args.tf)
+    daily = _load_daily(args)
+    bars = resample_ohlc(daily, args.tf)
+    support = int(args.support) if args.support else int(cfg["support_ma"])
+    hs = tuple(int(x) for x in args.horizons.split(","))
+    res = risk.study(bars, support, hs, tol_pct=float(args.tol))
+    unit = {"M": "月", "W": "週", "D": "日"}[args.tf.upper()[0]]
+    label = cfg["ma_labels"].get(str(support), f"{support}{unit}線")
+    md = risk.to_markdown(res, unit, data.coverage(daily), label)
+    stem = f"{datetime.now():%Y%m%d}_{args.label}_risk_{args.tf.upper()}_ma{support}"
+    out = Path(args.outdir); out.mkdir(parents=True, exist_ok=True)
+    (out / f"{stem}.md").write_text(md, encoding="utf-8")
+    res["rows"].to_csv(out / f"{stem}.csv", index=False, float_format="%.2f")
+    print(md)
+    print(f"\n輸出：{out / (stem + '.md')}、{out / (stem + '.csv')}")
+    return 0
+
+
 def cmd_web(args) -> int:
     from .web.server import serve
     serve(args.host, args.port, Path(args.cache), Path(args.config) if args.config else None)
@@ -140,6 +162,14 @@ def build_parser() -> argparse.ArgumentParser:
     common(d)
     d.add_argument("--seed", type=int, default=7)
     d.set_defaults(func=cmd_demo)
+
+    r = sub.add_parser("risk", help="買在支撐線以下之後會怎樣（條件式前瞻報酬／回撤／回本）")
+    common(r)
+    r.add_argument("--support", default=None, help="支撐線根數（預設＝strategy.json 該框架的 support）")
+    r.add_argument("--horizons", default="12,36,60", help="前瞻根數，逗號分隔")
+    r.add_argument("--tol", default="0", help="容忍 %：收盤 ≤ 線×(1+tol%) 也算在線下")
+    r.add_argument("--label", default="TAIEX", help="輸出檔名用的標的名")
+    r.set_defaults(func=cmd_risk)
 
     w = sub.add_parser("web", help="瀏覽器介面（日／週／月切換、均線可調）")
     w.add_argument("--host", default="127.0.0.1")
