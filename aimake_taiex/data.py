@@ -1,9 +1,11 @@
 """資料層：抓台灣加權指數日資料、快取成 CSV、支援匯入自己的 CSV。
 
 來源優先序（--source 可指定）：
-  twse   證交所官方「發行量加權股價指數歷史資料」MI_5MINS_HIST，逐月 JSON，
-         開高低收俱全。官方原生來源，但一個月一請求、要禮貌性間隔（預設 3 秒），
-         首次全抓約 300+ 請求；之後增量只補最後快取月之後的。
+  twse   證交所官方，逐月 JSON、一個月一請求、禮貌性間隔（預設 3 秒）：
+           1999-01-05 起 「發行量加權股價指數歷史資料」MI_5MINS_HIST，開高低收俱全；
+           1990-01-04 ～ 1998-12 「每日市場成交資訊」FMTQIK，**只有收盤**（該端點沒有開高低）。
+         首次全抓約 440 請求（約 25 分鐘）；之後增量只補最後快取月之後的。
+         1990-01-04 之前證交所網站沒有日資料（兩支端點都回「查詢日期小於…」）。
   stooq  stooq.com 單一 CSV（^twii），一次到位、OHLC 俱全，第三方。
   yahoo  Yahoo Finance chart API（^TWII），第三方；歷史約自 1997-07。
   csv    匯入你自己的檔（例如 Google Sheets 用 GOOGLEFINANCE 匯出），
@@ -29,7 +31,8 @@ import pandas as pd
 
 UA = "aimake-taiex/0.1 (+https://github.com/ ; open-source backtester)"
 CACHE = Path("data") / "taiex_daily.csv"
-TWSE_START = date(1999, 1, 1)   # 從這裡往今天逐月抓；起點前幾年若回空只是多花幾分鐘，不會誤判成「已結束」
+TWSE_START = date(1990, 1, 1)        # FMTQIK 最早一天＝1990-01-04（79/01/04）；再往前兩支端點都回「查詢日期小於…」
+TWSE_OHLC_START = date(1999, 1, 1)   # MI_5MINS_HIST 最早一天＝1999-01-05；之前只能用 FMTQIK 的收盤
 
 
 def _get(url: str, timeout: int = 30) -> bytes:
@@ -52,13 +55,48 @@ def _num(s: str) -> float:
 
 
 # ── TWSE ───────────────────────────────────────────────────────────────
+def twse_month_url(d: date) -> str:
+    """該月該用哪支端點：1999-01 起 MI_5MINS_HIST（開高低收）；之前 FMTQIK（只有收盤）。"""
+    ep = "TAIEX/MI_5MINS_HIST" if d >= TWSE_OHLC_START else "afterTrading/FMTQIK"
+    return ("https://www.twse.com.tw/rwd/zh/" + ep + "?"
+            + urllib.parse.urlencode({"date": d.strftime("%Y%m01"), "response": "json"}))
+
+
 def fetch_twse_month(d: date, pause: float = 3.0) -> pd.DataFrame:
-    """抓某月的加權指數日 K。回傳可能為空（該月無資料／查詢範圍外）。"""
-    url = ("https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST?"
-           + urllib.parse.urlencode({"date": d.strftime("%Y%m01"), "response": "json"}))
-    raw = _get(url)
+    """抓某月的加權指數日 K。回傳可能為空（該月無資料／查詢範圍外）。
+    1999-01 前走 FMTQIK，只有 close 欄（open/high/low 為 NaN）。"""
+    raw = _get(twse_month_url(d))
     time.sleep(pause)
-    return parse_twse_json(json.loads(raw.decode("utf-8")))
+    return parse_twse_any(json.loads(raw.decode("utf-8")))
+
+
+def parse_twse_any(j: dict) -> pd.DataFrame:
+    """依 fields 判斷是哪支端點的回應：有「開盤」欄走 MI_5MINS_HIST，否則走 FMTQIK。"""
+    fields = j.get("fields") or []
+    if any("開盤" in f for f in fields):
+        return parse_twse_json(j)
+    return parse_twse_fmtqik_json(j)
+
+
+def parse_twse_fmtqik_json(j: dict) -> pd.DataFrame:
+    """證交所 FMTQIK「每日市場成交資訊」→ 只有收盤的日 K（open/high/low＝NaN）。
+    fields 長這樣：日期／成交股數／成交金額／成交筆數／發行量加權股價指數／漲跌點數。
+    stat≠OK 或無 data ＝ 空表（不是錯誤）。"""
+    if j.get("stat") != "OK" or not j.get("data"):
+        return pd.DataFrame(columns=["open", "high", "low", "close"])
+    fields = j.get("fields", [])
+    def col(name_part: str) -> int:
+        for i, f in enumerate(fields):
+            if name_part in f:
+                return i
+        raise KeyError(f"TWSE FMTQIK fields 沒有 {name_part!r}: {fields}")
+    di, ci = col("日期"), col("加權股價指數")
+    rows = [{"date": roc_to_date(r[di]), "close": _num(r[ci])} for r in j["data"]]
+    df = pd.DataFrame(rows).set_index("date")
+    df.index = pd.to_datetime(df.index)
+    for c in ("open", "high", "low"):
+        df[c] = float("nan")
+    return df[["open", "high", "low", "close"]]
 
 
 def parse_twse_json(j: dict) -> pd.DataFrame:
@@ -205,9 +243,19 @@ def coverage(df: pd.DataFrame) -> str:
     if df is None or df.empty:
         return "資料：空"
     src = ",".join(sorted(set(str(s) for s in df.get("source", pd.Series(["?"])).dropna().unique())))
-    has_ohlc = {"open", "high", "low"} <= set(df.columns) and df[["open", "high", "low"]].notna().any().all()
+    if {"open", "high", "low"} <= set(df.columns):
+        n_close_only = int(df["low"].isna().sum())
+    else:
+        n_close_only = len(df)
+    if n_close_only == 0:
+        ohlc = "開高低收俱全"
+    elif n_close_only == len(df):
+        ohlc = "只有收盤（觸線判定用收盤代低點）"
+    else:
+        last = df.index[df["low"].isna()].max()
+        ohlc = f"{last:%Y-%m-%d} 以前 {n_close_only} 日只有收盤（那段觸線判定用收盤代低點），之後開高低收俱全"
     return (f"資料 {df.index.min():%Y-%m-%d} ～ {df.index.max():%Y-%m-%d}，{len(df)} 個交易日，"
-            f"來源 {src}，{'開高低收俱全' if has_ohlc else '只有收盤（觸線判定用收盤代低點）'}")
+            f"來源 {src}，{ohlc}")
 
 
 def fetch(source: str, csv_path: str | None = None, since: str | None = None, pause: float = 3.0,

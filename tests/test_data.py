@@ -55,3 +55,45 @@ def test_parse_csv_googlefinance_chinese_ampm_time():
     df = data.parse_csv_text(text)
     assert list(df.index) == [pd.Timestamp("2008-10-02"), pd.Timestamp("2008-10-03")]
     assert df.iloc[1]["low"] == 5558.35
+
+
+# ── 證交所 1999 前的 FMTQIK（每日市場成交資訊，只有收盤）────────────────
+# 控制組取自真回應（2026-11-26 抓，date=19900101）；欄位順序與字串格式照抄，含前置空白與千分位。
+_FMTQIK_199001 = {"stat": "OK", "title": "79年01月市場成交資訊",
+                  "fields": ["日期", "成交股數", "成交金額", "成交筆數", "發行量加權股價指數", "漲跌點數"],
+                  "data": [[" 79/01/04", "1,134,514,582", "121,774,345,167", "351,190", "9,853.15", "0.00"],
+                           [" 79/01/05", "1,248,394,785", "128,358,011,368", "398,264", "9,862.42", "9.27"],
+                           [" 79/01/31", "1,065,220,637", "138,658,018,554", "358,173", "12,054.35", "107.34"]]}
+
+
+def test_parse_twse_fmtqik_close_only_real_sample():
+    df = data.parse_twse_fmtqik_json(_FMTQIK_199001)
+    assert list(df.index) == [pd.Timestamp("1990-01-04"), pd.Timestamp("1990-01-05"), pd.Timestamp("1990-01-31")]
+    assert df.iloc[0]["close"] == 9853.15 and df.iloc[-1]["close"] == 12054.35
+    assert list(df.columns) == ["open", "high", "low", "close"]
+    assert df[["open", "high", "low"]].isna().all().all()   # 該端點沒有開高低，就是 NaN，不拿收盤假裝
+
+
+def test_parse_twse_any_routes_by_fields():
+    assert data.parse_twse_any(_FMTQIK_199001)["open"].isna().all()
+    j = {"stat": "OK", "fields": ["日期", "開盤指數", "最高指數", "最低指數", "收盤指數"],
+         "data": [[" 88/01/05", "6,310.41", "6,310.41", "6,111.64", "6,152.43"]]}
+    assert data.parse_twse_any(j).iloc[0]["low"] == 6111.64
+    out_of_range = {"stat": "查詢日期小於79年1月4日，請重新查詢!"}
+    assert data.parse_twse_any(out_of_range).empty
+
+
+def test_twse_month_url_switches_endpoint_at_1999():
+    from datetime import date
+    assert "FMTQIK" in data.twse_month_url(date(1998, 12, 1))
+    assert "MI_5MINS_HIST" in data.twse_month_url(date(1999, 1, 1))
+    assert data.TWSE_START == date(1990, 1, 1)
+
+
+def test_coverage_reports_partial_close_only_span():
+    a = data.parse_twse_fmtqik_json(_FMTQIK_199001)
+    b = data.parse_csv_text("date,open,high,low,close\n1999-01-05,6310.41,6310.41,6111.64,6152.43\n")
+    m = data.merge(a, b)
+    s = data.coverage(m)
+    assert "1990-01-31 以前 3 日只有收盤" in s and "之後開高低收俱全" in s
+    assert "開高低收俱全" in data.coverage(b) and "以前" not in data.coverage(b)

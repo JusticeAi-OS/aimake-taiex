@@ -167,7 +167,7 @@ def build_parser() -> argparse.ArgumentParser:
     common(r)
     r.add_argument("--support", default=None, help="支撐線根數（預設＝strategy.json 該框架的 support）")
     r.add_argument("--horizons", default="12,36,60", help="前瞻根數，逗號分隔")
-    r.add_argument("--tol", default="0", help="容忍 %：收盤 ≤ 線×(1+tol%) 也算在線下")
+    r.add_argument("--tol", default="0", help="容忍 %%：收盤 ≤ 線×(1+tol%%) 也算在線下")
     r.add_argument("--label", default="TAIEX", help="輸出檔名用的標的名")
     r.set_defaults(func=cmd_risk)
 

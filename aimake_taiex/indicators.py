@@ -30,6 +30,8 @@ def resample_ohlc(daily: pd.DataFrame, timeframe: str) -> pd.DataFrame:
         for c in ("open", "high", "low"):
             if c not in d.columns:
                 d[c] = d["close"]
+            else:  # 只有收盤的那幾日（例如證交所 1999 前的資料）逐日用收盤代，不然整月的低點會是 NaN
+                d[c] = d[c].fillna(d["close"])
         g = d.resample(rule)
         out = pd.DataFrame({
             "open": g["open"].first(),

@@ -79,3 +79,17 @@ def test_pivot_highs_marks_peak_bar_only():
     s = _s([1, 2, 5, 3, 2, 4, 6, 5, 4])
     p = ind.pivot_highs(s, 2, 2)
     assert list(np.flatnonzero(p.to_numpy())) == [2, 6]
+
+
+def test_resample_fills_rowwise_missing_ohl_from_close():
+    """只有收盤的那幾日（證交所 1999 前）逐日用收盤代，整月低點不得因此變 NaN。"""
+    import numpy as np
+    import pandas as pd
+    from aimake_taiex.indicators import resample_ohlc
+    idx = pd.to_datetime(["1998-12-29", "1998-12-30", "1999-01-05", "1999-01-06"])
+    daily = pd.DataFrame({"open": [np.nan, np.nan, 6310.41, 6082.02], "high": [np.nan, np.nan, 6310.41, 6280.93],
+                          "low": [np.nan, np.nan, 6111.64, 5988.06], "close": [6400.0, 6418.43, 6152.43, 6199.91]}, index=idx)
+    m = resample_ohlc(daily, "M")
+    assert len(m) == 2
+    assert m.iloc[0]["low"] == 6400.0 and m.iloc[0]["high"] == 6418.43 and m.iloc[0]["open"] == 6400.0
+    assert m.iloc[1]["low"] == 5988.06

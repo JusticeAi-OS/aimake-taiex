@@ -96,3 +96,10 @@ def test_bar_is_complete_month_and_week():
     assert bar_is_complete(pd.Timestamp("2026-11-24"), "M", today=pd.Timestamp("2026-12-01"))
     assert bar_is_complete(pd.Timestamp("2026-11-20"), "W", today=pd.Timestamp("2026-11-24"))   # 上週五
     assert not bar_is_complete(pd.Timestamp("2026-11-24"), "W", today=pd.Timestamp("2026-11-25"))  # 本週二，週五未到
+
+
+def test_cli_parser_builds_under_strict_argparse():
+    """Python 3.14 的 argparse 在 add_argument 時就檢查 help 字串的 %；裸 % 會讓整支 CLI 起不來。"""
+    from aimake_taiex.cli import build_parser
+    p = build_parser()
+    assert p.parse_args(["risk", "--tol", "1"]).tol == "1"
