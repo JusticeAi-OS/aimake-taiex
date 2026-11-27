@@ -81,7 +81,7 @@ docs/             截圖
 
 ## 尾巴（活的）
 
-1. **GitHub repo 未建**：國睿開 public `aimake-taiex`，session 掛進去即可 push。目前只有容器內的獨立 git 與 zip。
+1. **GitHub 已建（private）**：`https://github.com/JusticeAi-OS/aimake-taiex`，主力機 `origin` 已掛、2026-11-28 推齊。雲端容器那邊也有一份 checkout，**兩邊動文件前先 pull**。憲法／README 寫的「公開」實際是「預計公開」，紀律 6 照舊。
 2. **TLS 待裁**：Python 3.14 的 `urllib` 拒絕證交所憑證鏈（缺 SKI，`VERIFY_X509_STRICT`）。選項：(a) 程式對 twse 放掉嚴格模式、CA 與主機名照驗；(b) 不改程式、用 Python ≤3.12 跑；(c) 維持 curl 下載＋匯入。裁前每日更新走 `yahoo`（增量夠用，官方月底對一次）。
    stooq 驗證牆不繞，README 已標不可用。
 3. **對外主機未知**：OS／路徑／反向代理／已有服務。`deploy/` 是骨架，**沒在任何機器上跑過**。
