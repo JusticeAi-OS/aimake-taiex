@@ -1,5 +1,6 @@
 import json
 import threading
+import urllib.error
 import urllib.request
 
 import pandas as pd
@@ -91,3 +92,65 @@ def test_http_roundtrip(cache, tmp_path):
             assert e.code == 404
     finally:
         srv.shutdown(); srv.server_close()
+
+
+# ── 定期定額頁 ─────────────────────────────────────────────────────────
+@pytest.fixture(scope="module")
+def etf_server(tmp_path_factory):
+    import numpy as np
+    from aimake_taiex import etf_data
+    d = tmp_path_factory.mktemp("w")
+    daily = synthetic_daily(start="2010-01-04", end="2026-11-21", seed=9)
+    p = data.save_cache(daily, d / "taiex_daily.csv")
+    root = d / "etf"; root.mkdir()
+    px = daily[["open", "high", "low", "close"]].copy() / 100
+    px["volume"] = 1000
+    px.to_csv(root / "9999_daily.csv", index_label="date")
+    div = pd.DataFrame({"cash": [1.0, 1.5]}, index=pd.to_datetime(["2015-07-20", "2020-07-20"]))
+    div = div[div.index.isin(px.index)] if div.index.isin(px.index).all() else div
+    div.to_csv(root / "9999_div.csv", index_label="date")
+    srv = web.make_server("127.0.0.1", 0, p, None)
+    t = threading.Thread(target=srv.serve_forever, daemon=True); t.start()
+    yield srv, root
+    srv.shutdown()
+
+
+def _get_json(srv, path):
+    url = f"http://127.0.0.1:{srv.server_address[1]}{path}"
+    try:
+        with urllib.request.urlopen(url, timeout=10) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def test_dca_api_equals_engine(etf_server):
+    """網頁數字＝命令列數字：同一組參數直接跑 dca.run，指標逐項相同。"""
+    from aimake_taiex import dca, etf_data
+    srv, root = etf_server
+    code, st = _get_json(srv, "/api/dca?code=9999&amount=5000&day=10&start=2012-03&fee_discount=0.5&reinvest=0")
+    assert code == 200
+    daily, div = etf_data.load("9999", root)
+    p = dca.DcaParams(amount=5000, day=10, start="2012-03", fee_discount=0.5, reinvest=False)
+    m = dca.run(daily, div, [], p).metrics
+    for k in ("invested", "final_value", "shares", "xirr", "simple_annual", "max_dd", "dividends_total"):
+        assert st["metrics"][k] == pytest.approx(m[k]), k
+    assert st["cli"] == "python -m aimake_taiex dca --code 9999 --amount 5000 --day 10 --start 2012-03 --no-reinvest --fee-discount 0.5"
+    assert len(st["series"]["time"]) == len(st["series"]["value"]) == len(st["series"]["value_nodiv"])
+
+
+def test_dca_api_codes_and_rejections(etf_server):
+    srv, _ = etf_server
+    assert _get_json(srv, "/api/dca/codes") == (200, {"codes": ["9999"]})
+    for bad in ("/api/dca?code=0050", "/api/dca?code=../x", "/api/dca?code=9999&day=31",
+                "/api/dca?code=9999&amount=abc", "/api/dca?code=9999&start=2012", "/api/dca?code=9999&fee_rate=0.5",
+                "/api/dca?code=9999&reinvest=maybe", "/api/dca?code=9999&start=2001-01"):
+        code, body = _get_json(srv, bad)
+        assert code == 400 and body["error"], bad
+
+
+def test_dca_page_served(etf_server):
+    srv, _ = etf_server
+    with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/dca", timeout=10) as r:
+        html = r.read().decode("utf-8")
+    assert "定期定額" in html and "/static/dca.js" in html

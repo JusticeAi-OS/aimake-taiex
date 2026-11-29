@@ -6,6 +6,9 @@
   GET  /api/config            預設參數（各框架解析後的均線根數＋指標參數）＋資料覆蓋率
   GET  /api/series?tf=M&...   用查詢參數跑同一套引擎（signals→backtest），回 K 棒／指標／訊號／績效
   POST /api/config/timeframes 把某框架的均線根數寫回 strategy.json 的 timeframes 區（只寫範圍，不寫定義）
+  GET  /dca                   定期定額頁（參數全在網址上，可分享）
+  GET  /api/dca/codes         有快取的代號（只開放這些；這一步不做隨查隨抓）
+  GET  /api/dca?code=0050&... 跑同一套 dca.run，回結果＋每日市值序列＋配息＋口徑
 
 介面原則（抄自鬼屋憲法，這裡同樣適用）：介面只改「範圍」參數，不得產生只有介面知道的狀態；
 每個參數都能在 CLI 用 strategy.json 重現。引擎只有一份——頁面上看到的數字和 `backtest` 出的報表同源。
@@ -24,7 +27,9 @@ from typing import Any
 
 import pandas as pd
 
-from .. import backtest, data, signals
+import re
+
+from .. import backtest, data, dca, etf_data, signals
 from ..indicators import resample_ohlc
 from ..report import bar_is_complete
 
@@ -54,6 +59,7 @@ class State:
         self.config = Path(config) if config else None
         self._daily: pd.DataFrame | None = None
         self._mtime: float | None = None
+        self._etf: dict[str, tuple] = {}
         self.lock = threading.Lock()
 
     def daily(self) -> pd.DataFrame:
@@ -68,6 +74,33 @@ class State:
 
     def base_config(self) -> dict[str, Any]:
         return signals.load_config(self.config)
+
+    # ── 定期定額：每個代號一份快取，mtime 變了就重讀 ──
+    @property
+    def etf_root(self) -> Path:
+        return self.cache.parent / "etf"
+
+    def etf_codes(self) -> list[str]:
+        root = self.etf_root
+        if not root.exists():
+            return []
+        return sorted(f.name[: -len("_daily.csv")] for f in root.glob("*_daily.csv"))
+
+    def etf(self, code: str):
+        if not _CODE_RE.fullmatch(code or ""):
+            raise ValueError(f"代號格式不對：{code!r}")
+        if code not in self.etf_codes():
+            raise ValueError(f"沒有 {code} 的資料；目前只開放：{', '.join(self.etf_codes()) or '（無）'}。"
+                             f"要加代號先在主機上跑 aimake-taiex fetch-etf --code {code}")
+        pdaily, pdiv = etf_data.paths(code, self.etf_root)
+        mt = (pdaily.stat().st_mtime, pdiv.stat().st_mtime if pdiv.exists() else 0)
+        with self.lock:
+            hit = self._etf.get(code)
+            if hit is None or hit[0] != mt:
+                daily, div = etf_data.load(code, self.etf_root)
+                hit = (mt, daily, div)
+                self._etf[code] = hit
+            return hit[1], hit[2]
 
 
 def _parse_params(q: dict[str, list[str]], cfg: dict[str, Any]) -> tuple[dict[str, Any], str]:
@@ -184,6 +217,111 @@ def compute_series(daily: pd.DataFrame, cfg: dict[str, Any], tf: str) -> dict[st
     }
 
 
+_CODE_RE = re.compile(r"[0-9A-Z]{4,6}")
+
+
+def _one(q: dict[str, list[str]], k: str, default=None):
+    v = q.get(k, [None])[0]
+    return default if v is None or v == "" else v
+
+
+def _flag(q, k: str, default: bool) -> bool:
+    v = _one(q, k)
+    if v is None:
+        return default
+    if v in ("1", "true", "on", "yes"):
+        return True
+    if v in ("0", "false", "off", "no"):
+        return False
+    raise ValueError(f"{k} 只能是 1 或 0")
+
+
+def parse_dca_params(q: dict[str, list[str]]) -> tuple[str, dca.DcaParams]:
+    """網址參數 → (代號, DcaParams)。每一個參數都對得到 CLI 的一個旗標（見 cli dca --help）。"""
+    code = _one(q, "code", "0050").upper()
+    shares = _one(q, "shares")
+    try:
+        p = dca.DcaParams(
+            amount=None if shares else float(_one(q, "amount", 10000)),
+            shares=float(shares) if shares else None,
+            day=int(_one(q, "day", 6)),
+            start=str(_one(q, "start", "2010-01")),
+            end=_one(q, "end"),
+            reinvest=_flag(q, "reinvest", True),
+            fractional=_flag(q, "fractional", False),
+            price_field=str(_one(q, "price", "close")),
+            fee_rate=float(_one(q, "fee_rate", 0.001425)),
+            fee_discount=float(_one(q, "fee_discount", 1.0)),
+            min_fee=float(_one(q, "min_fee", 1.0)),
+        )
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"參數格式不對：{e}") from e
+    if p.price_field not in ("close", "open"):
+        raise ValueError("price 只能是 close 或 open")
+    if not re.fullmatch(r"\d{4}-\d{2}", p.start):
+        raise ValueError("start 要寫成 YYYY-MM")
+    if p.end is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", p.end):
+        raise ValueError("end 要寫成 YYYY-MM-DD")
+    if not (0 <= p.fee_rate < 0.05 and 0 < p.fee_discount <= 1 and 0 <= p.min_fee < 1000):
+        raise ValueError("手續費參數超出合理範圍（費率 0–5%、折扣 0–1、最低 0–1000 元）")
+    p.validate()
+    return code, p
+
+
+def cli_equivalent(code: str, p: dca.DcaParams) -> str:
+    """頁面上的這組參數，在命令列怎麼重現（憲法：介面不得產生只有介面知道的狀態）。"""
+    parts = [f"python -m aimake_taiex dca --code {code}"]
+    parts.append(f"--shares {p.shares:g}" if p.shares is not None else f"--amount {p.amount:g}")
+    parts += [f"--day {p.day}", f"--start {p.start}"]
+    if p.end:
+        parts.append(f"--end {p.end}")
+    if not p.reinvest:
+        parts.append("--no-reinvest")
+    if p.fractional:
+        parts.append("--fractional")
+    if p.price_field != "close":
+        parts.append(f"--price {p.price_field}")
+    if p.fee_rate != 0.001425:
+        parts.append(f"--fee-rate {p.fee_rate:g}")
+    if p.fee_discount != 1.0:
+        parts.append(f"--fee-discount {p.fee_discount:g}")
+    if p.min_fee != 1.0:
+        parts.append(f"--min-fee {p.min_fee:g}")
+    return " ".join(parts)
+
+
+def _metrics_json(m: dict) -> dict:
+    return {k: _clean(v) for k, v in m.items()}
+
+
+def compute_dca(state: State, q: dict[str, list[str]]) -> dict[str, Any]:
+    code, p = parse_dca_params(q)
+    daily, div = state.etf(code)
+    splits = etf_data.splits_for(code)
+    with_div = dca.run(daily, div, splits, p)
+    no_div = dca.run(daily, None, splits, p)
+    d, n = with_div.daily, no_div.daily
+    return {
+        "code": code,
+        "coverage": etf_data.coverage(code, daily, div),
+        "params": {k: _clean(v) for k, v in p.__dict__.items()},
+        "cli": cli_equivalent(code, p),
+        "data_first": daily.index.min().strftime("%Y-%m"),
+        "metrics": _metrics_json(with_div.metrics),
+        "metrics_nodiv": _metrics_json(no_div.metrics),
+        "series": {
+            "time": [t.strftime("%Y-%m-%d") for t in d.index],
+            "invested": [round(float(x), 2) for x in d["invested"]],
+            "value": [round(float(x), 2) for x in d["value"]],
+            "value_nodiv": [round(float(x), 2) for x in n["value"]],
+        },
+        "dividends": [{"date": t.strftime("%Y-%m-%d"), "per_share": float(r["per_share"]), "shares": float(r["shares"]),
+                       "cash": round(float(r["cash"]), 2)} for t, r in with_div.dividends.iterrows()],
+        "splits": [{"date": t.strftime("%Y-%m-%d"), "ratio": r} for t, r in splits],
+        "estimated_today": pd.Timestamp.today().strftime("%Y-%m-%d"),
+    }
+
+
 def config_payload(state: State) -> dict[str, Any]:
     base = state.base_config()
     out = {"timeframes": {}, "macd": base["macd"], "rsi": base["rsi"], "macd_fade": base["macd_fade"],
@@ -241,6 +379,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if u.path in ("/", "/index.html"):
                 self._send(200, (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
+            elif u.path in ("/dca", "/dca.html"):
+                self._send(200, (STATIC / "dca.html").read_bytes(), "text/html; charset=utf-8")
+            elif u.path == "/api/dca/codes":
+                self._json(200, {"codes": self.state.etf_codes()})
+            elif u.path == "/api/dca":
+                self._json(200, compute_dca(self.state, q))
             elif u.path.startswith("/static/"):
                 name = Path(u.path[len("/static/"):]).name  # 只取檔名，不讓 .. 出門
                 p = STATIC / name

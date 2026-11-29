@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>定期定額回測 · aimake-taiex</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/dca.css">
+<script src="/static/lightweight-charts.standalone.production.js"></script>
+</head>
+<body class="dca">
+<header>
+  <div class="brand">aimake-taiex <span class="sub">定期定額回測 · 含息 · 證交所原始資料</span></div>
+  <nav class="nav"><a href="/">指數規則回測</a><a href="/dca" class="on">定期定額</a></nav>
+</header>
+<div id="coverage" class="coverage">載入中…</div>
+<div id="banner"></div>
+<main class="dca-main">
+  <aside class="dca-form">
+    <form id="f" onsubmit="return false">
+      <fieldset><legend>標的</legend>
+        <label>代號 <select name="code" id="code"></select></label>
+        <div class="note" id="codes-note"></div>
+      </fieldset>
+      <fieldset><legend>每月扣款</legend>
+        <label class="inline"><input type="radio" name="mode" value="amount" checked> 固定金額</label>
+        <label class="inline"><input type="radio" name="mode" value="shares"> 固定股數</label>
+        <label id="amount-row">金額（元）<input name="amount" type="number" min="100" step="100" value="10000"></label>
+        <label id="shares-row" hidden>股數 <input name="shares" type="number" min="1" step="1" value="10"></label>
+        <label>每月幾號 <input name="day" type="number" min="1" max="28" step="1" value="6"></label>
+        <div class="note">非交易日順延到下一個交易日。</div>
+      </fieldset>
+      <fieldset><legend>期間</legend>
+        <label>第一次扣款 <input name="start" type="month" value="2010-01"></label>
+        <label>估值日 <input name="end" type="date"></label>
+        <div class="note">估值日留空＝資料最後一天。</div>
+      </fieldset>
+      <fieldset><legend>買法</legend>
+        <label><input name="reinvest" type="checkbox" checked> 配息再投入（併入下次扣款）</label>
+        <label><input name="fractional" type="checkbox"> 可買小數股（預設只買整股）</label>
+        <label>成交價 <select name="price"><option value="close">當天收盤</option><option value="open">當天開盤</option></select></label>
+      </fieldset>
+      <fieldset><legend>手續費（請填你的券商）</legend>
+        <label>費率 % <input name="fee_pct" type="number" min="0" max="5" step="0.0001" value="0.1425"></label>
+        <label>折扣 <input name="fee_discount" type="number" min="0.01" max="1" step="0.01" value="1"></label>
+        <label>最低（元）<input name="min_fee" type="number" min="0" step="1" value="1"></label>
+        <div class="note">預設是牌告價，不是你的券商。例如打 2.8 折填 0.28。</div>
+      </fieldset>
+      <div class="note">改任何一格就重算，網址會跟著變，可以直接存書籤或分享。</div>
+    </form>
+  </aside>
+  <section class="dca-out">
+    <div class="pane dca-chart">
+      <div class="legend" id="legend"></div>
+      <label class="logtoggle"><input type="checkbox" id="logscale"> 對數座標</label>
+      <div id="chart"></div>
+    </div>
+    <div id="err" class="err"></div>
+    <div class="cards" id="cards"></div>
+    <div class="grid2">
+      <div class="box"><h3>結果</h3><div id="result"></div></div>
+      <div class="box"><h3>中途最難受的時候</h3><div id="pain"></div></div>
+    </div>
+    <details class="box"><summary>配息明細</summary><div id="divs"></div></details>
+    <details class="box" open><summary>口徑（改了任何一條，數字就不同）</summary>
+      <ul class="note" id="basis"></ul>
+    </details>
+    <details class="box"><summary>在命令列重現這一頁</summary>
+      <pre id="cli"></pre>
+      <div class="note">頁面上的數字與 <code>aimake-taiex dca</code> 的報表同源，同一份引擎、同一份資料。</div>
+    </details>
+  </section>
+</main>
+<script src="/static/dca.js"></script>
+</body>
+</html>
