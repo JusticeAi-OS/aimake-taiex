@@ -1,5 +1,6 @@
 # taiex 專用的 Cloudflare Tunnel（與鬼屋那條 cloudflared.service 分開）。token 放 /etc/cloudflared/taiex.env（root 600、不進 git）：
 #   TUNNEL_TOKEN=<Cloudflare 後台 aimake-taiex 這條 tunnel 給的 token>
+# GX10 的 cloudflared 在 /usr/local/bin（2026-12-02 command -v 實查）。
 # 公開主機名 taiex.purefree.app → http://127.0.0.1:8014 在 Cloudflare 後台設；Access（Email 白名單）也在後台。
 [Unit]
 Description=cloudflared tunnel for aimake-taiex (taiex.purefree.app)
@@ -9,7 +10,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=/etc/cloudflared/taiex.env
-ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run
+ExecStart=/usr/local/bin/cloudflared --no-autoupdate tunnel run
 Restart=on-failure
 RestartSec=5
 DynamicUser=yes
