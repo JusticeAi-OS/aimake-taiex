@@ -184,3 +184,56 @@ def test_read_only_refuses_save_with_403_and_leaves_config(cache):
 def test_default_server_is_not_read_only(cache):
     p, cfg = cache
     assert web.config_payload(web.State(p, cfg))["read_only"] is False
+
+
+# ── 積木規則頁 ────────────────────────────────────────────────────────
+@pytest.fixture(scope="module")
+def rules_server(cache):
+    p, cfg = cache
+    srv = web.make_server("127.0.0.1", 0, p, cfg, read_only=True)
+    t = threading.Thread(target=srv.serve_forever, daemon=True); t.start()
+    yield srv
+    srv.shutdown()
+
+
+def test_rules_api_original_equals_series_engine(rules_server):
+    """網頁的積木原規則＝指數規則頁（backtest）同一條權益曲線。"""
+    code, r = _get_json(rules_server, "/api/rules?tf=M&a=original&b=")
+    assert code == 200 and len(r["sheets"]) == 1
+    code, s = _get_json(rules_server, "/api/series?tf=M")
+    assert code == 200
+    assert r["time"] == s["time"]
+    assert r["sheets"][0]["equity"] == pytest.approx(s["equity"]["strategy"], nan_ok=True)
+    assert r["benchmark"]["equity"] == pytest.approx(s["equity"]["benchmark"], nan_ok=True)
+    assert "全部賣出" in r["sheets"][0]["lines"][0]
+
+
+def test_rules_api_accepts_json_spec_and_defaults_b(rules_server):
+    import urllib.parse
+    spec = {"name": "RSI 試試", "rules": [{"do": "sell", "to": 0.5, "when": {"is": "rsi_level", "op": ">=", "value": 75}},
+                                         {"do": "buy", "to": 1, "when": {"is": "rsi_level", "op": "<=", "value": 40}}]}
+    code, r = _get_json(rules_server, "/api/rules?tf=W&a=" + urllib.parse.quote(json.dumps(spec)))
+    assert code == 200 and r["tf"] == "W"
+    assert [x["name"] for x in r["sheets"]] == ["RSI 試試"]
+    assert r["sheets"][0]["lines"][0].startswith("1. 當 RSI >= 75")
+    code, r = _get_json(rules_server, "/api/rules/presets")
+    assert code == 200 and {"original", "gap60_half"} <= {p["id"] for p in r["presets"]} and "ma_gap" in r["atoms"]
+
+
+def test_rules_api_rejects_bad_input(rules_server):
+    import urllib.parse
+    for bad in ("/api/rules?a=../strategy", "/api/rules?a=nope", "/api/rules?a=%7Bbroken",
+                "/api/rules?tf=D", "/api/rules?a=" + urllib.parse.quote('{"rules":[{"do":"buy","to":2,"when":{"is":"macd_fade"}}]}'),
+                "/api/rules?a=" + urllib.parse.quote('{"rules":[]}' + " " * 9000)):
+        code, body = _get_json(rules_server, bad)
+        assert code == 400 and body["error"], bad
+
+
+def test_rules_page_served_and_linked(rules_server):
+    base = f"http://127.0.0.1:{rules_server.server_address[1]}"
+    with urllib.request.urlopen(base + "/rules", timeout=10) as r:
+        html = r.read().decode("utf-8")
+    assert "積木規則" in html and "/static/rules.js" in html
+    for page in ("/", "/dca"):
+        with urllib.request.urlopen(base + page, timeout=10) as r:
+            assert 'href="/rules"' in r.read().decode("utf-8")

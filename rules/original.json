@@ -1,0 +1,8 @@
+{
+  "name": "原規則",
+  "note": "國睿口述（2026-11-23）：退場＝MACD 退潮且 RSI 一波比一波低（同一根）；進場＝回到 5 年線；不判高點；無停損。必須與 backtest 同一條權益曲線（tests/test_blocks.py 守）。",
+  "rules": [
+    {"do": "sell", "to": 0, "when": {"all": [{"is": "macd_fade"}, {"is": "rsi_lower_highs"}]}},
+    {"do": "buy", "to": 1, "when": {"is": "support_touch"}}
+  ]
+}

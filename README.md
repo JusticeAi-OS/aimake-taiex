@@ -154,6 +154,18 @@ python -m aimake_taiex dca --code 006208 --shares 10 --start 2015-01 --fee-disco
 換一個起始月或估值日，數字就變。0050 與 006208 追同一個指數，差別在費用與配息時點，同期間幾乎一樣。
 期末是市值，賣出的證交稅與手續費、二代健保補充保費、股利所得稅都沒扣。
 
+## 積木規則：把想法拼成規則，和原規則並排
+
+```bash
+python -m aimake_taiex rules                          # 列出 rules/ 底下的規則單
+python -m aimake_taiex rules original gap60_half      # 並排回測（月線）；--tf W 週線
+```
+
+一份規則單＝幾條「當〔條件〕成立，賣到／買到幾成持股」，條件用原規則的積木（MACD 退潮、RSI 一波比一波低、回到 5 年線）
+再加「收盤離某條均線 ±X%」「RSI 高於／低於」。格式見 `rules/*.json` 與 `aimake_taiex/blocks.py` 開頭。
+原規則寫成積木和 `backtest` 是同一條權益曲線（有測試守），所以兩欄的差別只來自規則本身。
+網頁版：`/rules`，下拉選單組合，規則單在網址上，可分享。
+
 ## 瀏覽器介面
 
 ![web](docs/screenshot_web_M.png)
@@ -198,11 +210,13 @@ aimake_taiex/
   plot.py        三欄圖（選用 matplotlib）
   synth.py       合成測試資料
   risk.py        條件式前瞻報酬研究（線下買 vs 任一根買；事件數才是 n）
+  blocks.py      積木規則：規則單（JSON）→ 持股比例 → 權益曲線；原規則寫成積木＝backtest 同一條
   cli.py         命令列
   web/           瀏覽器介面（stdlib http.server＋內嵌 lightweight-charts）
 deploy/          對外主機每日排程與服務骨架（未實跑）
 strategy.json    規則參數（改這裡不改程式）；timeframes 區＝各框架的均線根數
-tests/           44 項測試：手算對照、負向控制組、不偷看未來（截斷序列訊號逐根相同）
+rules/           積木規則單（original＝原規則、gap60_half＝離 5 年線 +60% 先賣一半）
+tests/           101 項測試：手算對照、負向控制組、不偷看未來（截斷序列訊號逐根相同）
 ```
 
 ## 設計原則

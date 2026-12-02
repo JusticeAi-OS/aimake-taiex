@@ -1,0 +1,23 @@
+.rules-main{display:block;padding:10px 14px;height:auto}
+.tfrow{margin-bottom:8px}.tfrow .note{margin-left:10px}
+.sheets{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.sheet{border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:13px;min-width:0}
+.sheet h3{margin:0 0 6px;font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sheet h3 .tag{display:inline-block;width:20px;height:20px;border-radius:50%;color:#fff;text-align:center;line-height:20px;font-size:12px}
+.sheet[data-k=a] .tag{background:#1f5fbf}.sheet[data-k=b] .tag{background:#e08214}
+.sheet input.name{flex:1;min-width:120px;padding:2px 4px}
+.rule{border:1px dashed #ccc;border-radius:4px;padding:6px;margin:6px 0;position:relative}
+.rule .head{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.rule .no{font-weight:700;color:var(--muted)}
+.cond{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin:4px 0 0 18px}
+.cond .and{color:var(--muted);font-size:12px}
+.cond input[type=number]{width:62px}
+.x{border:0;background:none;color:#b00;cursor:pointer;font-size:14px;padding:0 4px}
+.mini{font-size:12px;padding:2px 8px;border:1px solid var(--line);background:#fafafa;border-radius:4px;cursor:pointer}
+.say{margin-top:8px;padding:6px 8px;background:#f4f7fc;border-radius:4px;font-size:13px}
+.say div{margin:2px 0}
+.jsononly{color:#8a5a00;font-size:12px}
+.rules-main .dca-chart{height:400px}
+.rules-main td,.rules-main th{white-space:normal}
+pre{white-space:pre-wrap;word-break:break-all;background:#f6f6f6;padding:8px;border-radius:4px;font-size:12px}
+@media (max-width:900px){.sheets{grid-template-columns:1fr}}

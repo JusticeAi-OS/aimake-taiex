@@ -9,6 +9,9 @@
   GET  /dca                   定期定額頁（參數全在網址上，可分享）
   GET  /api/dca/codes         有快取的代號（只開放這些；這一步不做隨查隨抓）
   GET  /api/dca?code=0050&... 跑同一套 dca.run，回結果＋每日市值序列＋配息＋口徑
+  GET  /rules                 積木規則頁（規則單在網址上：a=範本名 或 a={JSON}；b 同；tf=M/W）
+  GET  /api/rules/presets     rules/ 底下的範本規則單＋積木清單
+  GET  /api/rules?a=..&b=..   用同一套 signals→blocks.run 並排回測
 
 介面原則（抄自鬼屋憲法，這裡同樣適用）：介面只改「範圍」參數，不得產生只有介面知道的狀態；
 每個參數都能在 CLI 用 strategy.json 重現。引擎只有一份——頁面上看到的數字和 `backtest` 出的報表同源。
@@ -29,7 +32,7 @@ import pandas as pd
 
 import re
 
-from .. import backtest, data, dca, etf_data, signals
+from .. import backtest, blocks, data, dca, etf_data, signals
 from ..indicators import resample_ohlc
 from ..report import bar_is_complete
 
@@ -323,6 +326,72 @@ def compute_dca(state: State, q: dict[str, list[str]]) -> dict[str, Any]:
     }
 
 
+MAX_SPEC_CHARS = 8000
+
+
+def parse_spec_param(v: str | None) -> dict[str, Any] | None:
+    """網址上的規則單：範本名（只從 rules/ 讀）或 JSON 本體。"""
+    if v is None or v.strip() == "":
+        return None
+    v = v.strip()
+    if v.startswith("{"):
+        if len(v) > MAX_SPEC_CHARS:
+            raise ValueError(f"規則單太長（上限 {MAX_SPEC_CHARS} 字）")
+        try:
+            spec = json.loads(v)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"規則單不是合法 JSON：{e}") from e
+        return blocks.validate(spec)
+    return blocks.load_named(v)
+
+
+def rules_presets() -> dict[str, Any]:
+    out = []
+    for n in blocks.list_specs():
+        spec = blocks.load_named(n)
+        out.append({"id": n, "name": spec.get("name", n), "note": spec.get("note", ""), "spec": spec,
+                    "lines": blocks.describe(spec)})
+    atoms = {k: {"label": v["label"], "params": {p: {"kind": t, "required": r, "help": h}
+                                                 for p, (t, r, h) in v["params"].items()}}
+             for k, v in blocks.ATOMS.items()}
+    return {"presets": out, "atoms": atoms}
+
+
+def compute_rules(state: State, q: dict[str, list[str]]) -> dict[str, Any]:
+    tf = (_one(q, "tf", "M") or "M").upper()[0]
+    if tf not in ("M", "W"):
+        raise ValueError("積木規則只開月線（M）與週線（W）")
+    specs = [s for s in (parse_spec_param(_one(q, "a", "original")), parse_spec_param(_one(q, "b"))) if s]
+    cfg = state.base_config()
+    signals.resolve_windows(cfg, tf)
+    daily = state.daily()
+    sig = signals.compute(resample_ohlc(daily, tf), cfg)
+    results = [blocks.run(sig, cfg, s) for s in specs]
+    f0 = results[0].frame
+    return {
+        "tf": tf,
+        "coverage": data.coverage(daily),
+        "complete": bar_is_complete(f0.index[-1], tf),
+        "last_date": f0.index[-1].strftime("%Y-%m-%d"),
+        "fill": cfg["execution"]["fill"],
+        "fee_bps": float(cfg["execution"].get("fee_bps", 0)) + float(cfg["execution"].get("slippage_bps", 0)),
+        "time": [d.strftime("%Y-%m-%d") for d in f0.index],
+        "benchmark": {"equity": [_clean(x) for x in f0["benchmark_equity"].tolist()],
+                      "metrics": _metrics_json(results[0].benchmark)},
+        "sheets": [{
+            "name": r.spec.get("name", ""),
+            "spec": r.spec,
+            "lines": blocks.describe(r.spec, cfg),
+            "metrics": _metrics_json(r.metrics),
+            "equity": [_clean(x) for x in r.frame["equity"].tolist()],
+            "held": [_clean(x) for x in r.frame["held"].tolist()],
+            "fills": [{"date": pd.Timestamp(x["date"]).strftime("%Y-%m-%d"), "side": x["side"], "rule": int(x["rule"]),
+                       "price": _clean(x["price"]), "held_before": _clean(x["held_before"]),
+                       "held_after": _clean(x["held_after"])} for _, x in r.fills.iterrows()],
+        } for r in results],
+    }
+
+
 def config_payload(state: State) -> dict[str, Any]:
     base = state.base_config()
     out = {"timeframes": {}, "macd": base["macd"], "rsi": base["rsi"], "macd_fade": base["macd_fade"],
@@ -385,6 +454,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
             elif u.path in ("/dca", "/dca.html"):
                 self._send(200, (STATIC / "dca.html").read_bytes(), "text/html; charset=utf-8")
+            elif u.path in ("/rules", "/rules.html"):
+                self._send(200, (STATIC / "rules.html").read_bytes(), "text/html; charset=utf-8")
+            elif u.path == "/api/rules/presets":
+                self._json(200, rules_presets())
+            elif u.path == "/api/rules":
+                self._json(200, compute_rules(self.state, q))
             elif u.path == "/api/dca/codes":
                 self._json(200, {"codes": self.state.etf_codes()})
             elif u.path == "/api/dca":

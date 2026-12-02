@@ -8,6 +8,7 @@
   aimake-taiex fetch-etf --code 0050 [--via urllib|curl]          # 證交所個股日資料＋配息（原始價、2010 起）
   aimake-taiex dca     --code 0050 [--amount 10000 | --shares 10] [--day 6] [--start 2010-01] [--end YYYY-MM-DD]
                        [--no-reinvest] [--fractional] [--fee-rate 0.001425] [--fee-discount 1] [--min-fee 1]
+  aimake-taiex rules   original gap60_half [--tf M]               # 積木規則單並排回測（rules/*.json）
   aimake-taiex web     [--host 127.0.0.1] [--port 8014] [--config strategy.json] [--cache data/taiex_daily.csv] [--read-only]
   aimake-taiex selftest                                           # 等同 pytest -q tests/
 
@@ -149,6 +150,28 @@ def cmd_dca(args) -> int:
     return 0
 
 
+def cmd_rules(args) -> int:
+    from . import blocks
+    if not args.specs:
+        print("rules/ 底下的規則單：" + ("、".join(blocks.list_specs()) or "（無）"))
+        return 0
+    cfg = signals.load_config(args.config)
+    signals.resolve_windows(cfg, args.tf)
+    daily = _load_daily(args)
+    sig = signals.compute(resample_ohlc(daily, args.tf), cfg)
+    try:
+        results = [blocks.run(sig, cfg, blocks.load_spec(s)) for s in args.specs]
+    except blocks.RuleError as e:
+        raise SystemExit(f"規則單有錯：{e}")
+    md = blocks.compare_markdown(results, data.coverage(daily), args.tf.upper(), cfg)
+    out = Path(args.outdir); out.mkdir(parents=True, exist_ok=True)
+    stem = f"{datetime.now():%Y%m%d}_TAIEX_rules_{args.tf.upper()}_" + "_vs_".join(Path(s).stem for s in args.specs)
+    (out / f"{stem}.md").write_text(md, encoding="utf-8")
+    print(md)
+    print(f"\n輸出：{out / (stem + '.md')}")
+    return 0
+
+
 def cmd_web(args) -> int:
     from .web.server import serve
     serve(args.host, args.port, Path(args.cache), Path(args.config) if args.config else None,
@@ -227,6 +250,11 @@ def build_parser() -> argparse.ArgumentParser:
     dc.add_argument("--min-fee", type=float, default=1.0, help="最低手續費（元）")
     dc.add_argument("--outdir", default="output")
     dc.set_defaults(func=cmd_dca)
+
+    ru = sub.add_parser("rules", help="積木規則單並排回測（rules/*.json；不給名字＝列出有哪些）")
+    common(ru)
+    ru.add_argument("specs", nargs="*", help="規則單：rules/ 底下的檔名（不含 .json）或檔案路徑")
+    ru.set_defaults(func=cmd_rules)
 
     w = sub.add_parser("web", help="瀏覽器介面（日／週／月切換、均線可調）")
     w.add_argument("--host", default="127.0.0.1")

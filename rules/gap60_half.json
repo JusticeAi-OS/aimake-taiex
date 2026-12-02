@@ -1,0 +1,9 @@
+{
+  "name": "原規則＋離 5 年線 +60% 先賣一半",
+  "note": "2026-12-02 另一個 session 的想法：離 5 年線太遠開始分批賣，先賣一半，其餘照原規則退場。高點分布實算見 HumanRead/20261202.md。",
+  "rules": [
+    {"do": "sell", "to": 0, "when": {"all": [{"is": "macd_fade"}, {"is": "rsi_lower_highs"}]}},
+    {"do": "sell", "to": 0.5, "when": {"is": "ma_gap", "ma": "support", "op": ">=", "pct": 60}},
+    {"do": "buy", "to": 1, "when": {"is": "support_touch"}}
+  ]
+}

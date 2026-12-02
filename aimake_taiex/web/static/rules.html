@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>積木規則 · aimake-taiex</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/dca.css">
+<link rel="stylesheet" href="/static/rules.css">
+<script src="/static/lightweight-charts.standalone.production.js"></script>
+</head>
+<body class="dca">
+<header>
+  <div class="brand">aimake-taiex <span class="sub">積木規則 · 把想法拼成規則、和原規則並排回測</span></div>
+  <nav class="nav"><a href="/">指數規則回測</a><a href="/rules" class="on">積木規則</a><a href="/dca">定期定額</a></nav>
+</header>
+<div id="coverage" class="coverage">載入中…</div>
+<div id="banner"></div>
+<main class="rules-main">
+  <div class="tfrow">
+    框架 <select id="tf"><option value="M">月線</option><option value="W">週線</option></select>
+    <span class="note">指標參數（MACD、RSI 波峰、退潮口徑、支撐線）照 strategy.json；這頁只決定「怎麼組合」。改任何一格就重算，網址跟著變，可存書籤或分享。</span>
+  </div>
+  <div class="sheets">
+    <section class="sheet" data-k="a"></section>
+    <section class="sheet" data-k="b"></section>
+  </div>
+  <div id="err" class="err"></div>
+  <div class="pane dca-chart">
+    <div class="legend" id="legend"></div>
+    <label class="logtoggle"><input type="checkbox" id="logscale" checked> 對數座標</label>
+    <div id="chart"></div>
+  </div>
+  <div class="box"><h3>績效（同一段資料、同一個起點）</h3><div id="metrics"></div><div class="note" id="sample"></div></div>
+  <div class="grid2">
+    <details class="box" open><summary>成交明細：A</summary><div id="fills-a"></div></details>
+    <details class="box" open><summary>成交明細：B</summary><div id="fills-b"></div></details>
+  </div>
+  <details class="box"><summary>在命令列重現這一頁</summary>
+    <div class="note">把下面兩份規則單各存成 <code>rules/</code> 底下的 .json（範本已經在了），再跑：</div>
+    <pre id="cli"></pre>
+    <details><summary>規則單 A（JSON）</summary><pre id="json-a"></pre></details>
+    <details><summary>規則單 B（JSON）</summary><pre id="json-b"></pre></details>
+  </details>
+</main>
+<script src="/static/rules.js"></script>
+</body>
+</html>
