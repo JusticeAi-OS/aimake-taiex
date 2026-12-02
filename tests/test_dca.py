@@ -3,6 +3,7 @@
 控制組刻意小到能在紙上算：三個月、一次配息、一次一拆四分割。
 """
 import math
+from datetime import date
 
 import pandas as pd
 import pytest
@@ -172,3 +173,44 @@ def test_max_drawdown_slow_decline_not_masked_by_deposits():
     r = dca.run(px, None, [], dca.DcaParams(amount=10000, day=6, start="2020-01", fractional=True, fee_rate=0, min_fee=0))
     assert r.metrics["max_dd"] == pytest.approx(-0.4, abs=0.01)
     assert r.metrics["max_dd_recovered"] is None
+
+
+def test_div_window_start_full_then_incremental():
+    from aimake_taiex import etf_data as ed
+    assert ed.div_window_start(None) == ed.DIV_START
+    old = pd.DataFrame({"cash": [1.0, 2.0]}, index=pd.to_datetime(["2007-07-01", "2026-07-20"]))
+    assert ed.div_window_start(old) == date(2025, 1, 1)
+
+
+def test_merge_div_keeps_old_outside_window_and_replaces_inside():
+    from aimake_taiex import etf_data as ed
+    old = pd.DataFrame({"cash": [1.0, 2.0, 3.0]}, index=pd.to_datetime(["2010-07-01", "2025-07-20", "2026-01-20"]))
+    new = pd.DataFrame({"cash": [2.5, 4.0]}, index=pd.to_datetime(["2025-07-20", "2026-07-20"]))
+    m = ed.merge_div(old, new, date(2025, 1, 1))
+    assert list(m.index.strftime("%Y-%m-%d")) == ["2010-07-01", "2025-07-20", "2026-07-20"]
+    assert list(m["cash"]) == [1.0, 2.5, 4.0]   # 窗口內以新抓為準；新抓沒有的 2026-01-20 視為撤銷
+
+
+def test_fetch_div_failure_leaves_cache_untouched(tmp_path, monkeypatch):
+    from aimake_taiex import etf_data as ed
+    daily = pd.DataFrame({"open": [10.0], "high": [10.0], "low": [10.0], "close": [10.0], "volume": [1.0],
+                          "source": ["twse"]}, index=pd.DatetimeIndex(["2026-11-03"], name="date"))
+    div = pd.DataFrame({"cash": [1.0], "close_before": [10.0], "ref_price": [9.0], "source": ["twse"]},
+                       index=pd.DatetimeIndex(["2026-07-20"], name="date"))
+    pdaily, pdiv = ed.paths("0050", tmp_path)
+    daily.to_csv(pdaily); div.to_csv(pdiv)
+    before = (pdaily.read_bytes(), pdiv.read_bytes())
+    calls = []
+
+    def fake(url, via="urllib", timeout=30):
+        calls.append((url, timeout))
+        if "TWT49U" in url:
+            raise TimeoutError("The read operation timed out")
+        return {"stat": "OK", "fields": ["日期", "成交股數", "成交金額", "開盤價", "最高價", "最低價", "收盤價"],
+                "data": [["115/11/04", "1", "1", "10", "10", "10", "10"]]}
+    monkeypatch.setattr(ed, "_fetch_json", fake)
+    with pytest.raises(SystemExit, match="快取不動"):
+        ed.fetch("0050", root=tmp_path, pause=0, log=lambda *_: None, until=date(2026, 12, 1))
+    assert (pdaily.read_bytes(), pdiv.read_bytes()) == before
+    tw = [c for c in calls if "TWT49U" in c[0]][0]
+    assert "startDate=20250101" in tw[0] and tw[1] == ed.DIV_TIMEOUT

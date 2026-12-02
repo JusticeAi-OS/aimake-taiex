@@ -12,7 +12,10 @@
 登記在 SPLITS，由引擎在生效日把股數乘上倍數——這和投資人實際拿到的一模一樣，不需要回頭改歷史價格。
 沒登記的分割會被 `check_unregistered_jumps` 抓出來（單日價格比 ≤ 0.4 或 ≥ 2.5）直接報錯，不靜默。
 
-快取：data/etf/<代號>_daily.csv、data/etf/<代號>_div.csv。增量：日資料只補最後快取月之後；配息每次整段重抓（一個請求）。
+快取：data/etf/<代號>_daily.csv、data/etf/<代號>_div.csv。增量：日資料只補最後快取月之後；
+配息只重查「最後一次除息的前一年 1/1 起」（`div_window_start`），舊的留著、重疊日以新抓為準。
+（2026-12-01 GX10 實錘：TWT49U 從 2005 查到今天是全市場二十年的除權息，回應慢到 30 秒逾時，連兩次；
+  所以這支請求逾時放寬到 DIV_TIMEOUT，且首次之後不再整段重抓。）
 
 傳輸：預設 urllib。Python ≥ 3.13 的 urllib 會因 TLS 嚴格模式拒絕證交所憑證鏈（缺 SKI），
 可用 `via="curl"` 改走系統 curl（Windows 內建、Schannel 驗證）——**憑證照驗，不關任何檢查**。
@@ -34,6 +37,7 @@ from .data import UA, _get, _num, roc_to_date
 ETF_DIR = Path("data") / "etf"
 STOCK_DAY_START = date(2010, 1, 1)   # STOCK_DAY 最早 2010-01-04
 DIV_START = date(2005, 1, 1)         # TWT49U 實測可查到 2005
+DIV_TIMEOUT = 120                    # TWT49U 一次回全市場，慢；一般請求 30 秒
 
 # 分割登記：代號 → [(生效日＝分割後第一個交易日, 每 1 股變幾股, 來源說明)]
 SPLITS: dict[str, list[tuple[str, float, str]]] = {
@@ -45,17 +49,17 @@ LISTED = {"0050": date(2003, 6, 30), "006208": date(2012, 7, 17)}
 
 
 # ── 傳輸 ───────────────────────────────────────────────────────────────
-def _fetch_json(url: str, via: str = "urllib") -> dict:
+def _fetch_json(url: str, via: str = "urllib", timeout: int = 30) -> dict:
     if via == "curl":
         exe = shutil.which("curl")
         if not exe:
             raise SystemExit("找不到 curl（Windows 10 以上內建於 C:\\Windows\\System32\\curl.exe）")
-        out = subprocess.run([exe, "-sS", "--fail", "-A", UA, url], capture_output=True, timeout=60)
+        out = subprocess.run([exe, "-sS", "--fail", "-A", UA, url], capture_output=True, timeout=timeout + 30)
         if out.returncode != 0:
             raise RuntimeError(f"curl rc={out.returncode}: {out.stderr.decode('utf-8', 'replace').strip()}")
         raw = out.stdout
     else:
-        raw = _get(url)
+        raw = _get(url, timeout=timeout)
     return json.loads(raw.decode("utf-8"))
 
 
@@ -125,6 +129,22 @@ def parse_ex_right(j: dict, code: str) -> pd.DataFrame:
     return df[cols]
 
 
+def div_window_start(old_div: pd.DataFrame | None) -> date:
+    """配息要從哪天重查：沒有快取＝DIV_START；有＝最後一次除息的前一年 1/1（給證交所事後更正留餘地）。"""
+    if old_div is None or old_div.empty:
+        return DIV_START
+    return max(DIV_START, date(old_div.index.max().year - 1, 1, 1))
+
+
+def merge_div(old_div: pd.DataFrame | None, new_div: pd.DataFrame, window_start: date) -> pd.DataFrame:
+    """窗口前的舊配息保留；窗口內以新抓為準（新抓沒有的舊列也丟掉——那是證交所撤掉的）。"""
+    if old_div is None or old_div.empty:
+        return new_div.sort_index()
+    keep = old_div[old_div.index < pd.Timestamp(window_start)]
+    out = pd.concat([keep, new_div]) if not new_div.empty else keep
+    return out[~out.index.duplicated(keep="last")].sort_index()
+
+
 def splits_for(code: str) -> list[tuple[pd.Timestamp, float]]:
     return [(pd.Timestamp(d), r) for d, r, _ in SPLITS.get(code, [])]
 
@@ -179,7 +199,7 @@ def fetch(code: str, via: str = "urllib", pause: float = 3.0, root: Path = ETF_D
     """抓（或增量補）某代號的日資料與配息，存快取。回傳 (daily, div)。"""
     until = until or date.today()
     root.mkdir(parents=True, exist_ok=True)
-    old, _ = load(code, root)
+    old, old_div = load(code, root)
     start = max(STOCK_DAY_START, LISTED.get(code, STOCK_DAY_START).replace(day=1))
     if old is not None and not old.empty:
         start = old.index.max().date().replace(day=1)
@@ -211,9 +231,14 @@ def fetch(code: str, via: str = "urllib", pause: float = 3.0, root: Path = ETF_D
         raise SystemExit(f"{code} 抓到 0 筆日資料，快取不動")
     check_unregistered_jumps(code, daily)
 
-    j = _fetch_json(ex_right_url(DIV_START, until), via)
-    div = parse_ex_right(j, code)
-    div["source"] = "twse"
+    ws = div_window_start(old_div)
+    try:
+        j = _fetch_json(ex_right_url(ws, until), via, timeout=DIV_TIMEOUT)
+    except Exception as e:
+        raise SystemExit(f"{code} 配息（TWT49U {ws:%Y-%m-%d} 起）抓取失敗：{e}。日資料與配息都不存，快取不動；稍後重跑即可")
+    new_div = parse_ex_right(j, code)
+    new_div["source"] = "twse"
+    div = merge_div(old_div, new_div, ws)
     pdaily, pdiv = paths(code, root)
     daily.to_csv(pdaily, index_label="date", float_format="%.4f")
     div.to_csv(pdiv, index_label="date", float_format="%.4f")
