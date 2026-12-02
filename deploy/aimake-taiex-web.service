@@ -1,13 +1,25 @@
+# 網頁常駐。只綁 127.0.0.1:8014，由 cloudflared-taiex（Cloudflare Tunnel＋Access）對外。唯讀：家人不能改 strategy.json。
+# 安裝：sudo cp deploy/aimake-taiex-web.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now aimake-taiex-web
 [Unit]
-Description=aimake-taiex web (127.0.0.1:8014; put a reverse proxy in front)
+Description=aimake-taiex web (127.0.0.1:8014, read-only)
 After=network.target
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/aimake-taiex
-ExecStart=/usr/bin/python3 -m aimake_taiex web --host 127.0.0.1 --port 8014 --config strategy.json
+User=taiex
+Group=taiex
+WorkingDirectory=/home/taiex/aimake-taiex
+ExecStart=/home/taiex/aimake-taiex/.venv/bin/python -m aimake_taiex web --host 127.0.0.1 --port 8014 --config strategy.json --read-only
 Restart=on-failure
-User=aimake
+RestartSec=5
+# 網頁只讀檔、只聽本機、不往外連：整個檔案系統唯讀，網路只准 localhost
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+IPAddressDeny=any
+IPAddressAllow=localhost
 
 [Install]
 WantedBy=multi-user.target

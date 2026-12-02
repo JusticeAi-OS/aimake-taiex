@@ -1,0 +1,22 @@
+# 每日更新（由 aimake-taiex-update.timer 觸發）。GX10：taiex 帳號、/home/taiex/aimake-taiex。
+# 安裝：sudo cp deploy/aimake-taiex-update.{service,timer} /etc/systemd/system/ && sudo systemctl daemon-reload
+# 手動跑一次：sudo systemctl start aimake-taiex-update；看結果：journalctl -u aimake-taiex-update -n 30
+[Unit]
+Description=aimake-taiex daily fetch (TWSE official) + backtest
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=taiex
+Group=taiex
+WorkingDirectory=/home/taiex/aimake-taiex
+ExecStart=/bin/bash deploy/daily_update.sh
+TimeoutStartSec=30min
+# 只准寫 data/ 與 output/；其他全部唯讀
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/taiex/aimake-taiex/data /home/taiex/aimake-taiex/output
+PrivateTmp=yes
+PrivateDevices=yes

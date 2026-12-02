@@ -54,9 +54,10 @@ def _clean(v):
 class State:
     """資料與設定的擁有者：daily 快取（mtime 變了就重讀）＋ strategy.json 路徑。"""
 
-    def __init__(self, cache: Path, config: Path | None):
+    def __init__(self, cache: Path, config: Path | None, read_only: bool = False):
         self.cache = Path(cache)
         self.config = Path(config) if config else None
+        self.read_only = read_only  # 給家人看的對外版：頁面照樣能試算，但不能寫回 strategy.json
         self._daily: pd.DataFrame | None = None
         self._mtime: float | None = None
         self._etf: dict[str, tuple] = {}
@@ -326,7 +327,8 @@ def config_payload(state: State) -> dict[str, Any]:
     base = state.base_config()
     out = {"timeframes": {}, "macd": base["macd"], "rsi": base["rsi"], "macd_fade": base["macd_fade"],
            "rsi_lower_highs": base["rsi_lower_highs"], "exit": base["exit"], "entry": base["entry"],
-           "execution": base["execution"], "config_path": str(state.config) if state.config else None}
+           "execution": base["execution"], "config_path": str(state.config) if state.config else None,
+           "read_only": state.read_only}
     for tf in ("D", "W", "M"):
         c = signals.resolve_windows(json.loads(json.dumps(base)), tf)
         out["timeframes"][tf] = {"ma": c["ma_windows"], "support": c["support_ma"], "labels": c["ma_labels"]}
@@ -341,6 +343,8 @@ def config_payload(state: State) -> dict[str, Any]:
 
 
 def save_timeframe(state: State, tf: str, ma: list[int], support: int) -> dict[str, Any]:
+    if state.read_only:
+        raise PermissionError("這個伺服器是唯讀模式（--read-only）：參數可以在頁面上試算，但不能存成預設")
     if state.config is None:
         raise PermissionError("伺服器沒有帶 --config，無處可存；用 --config strategy.json 啟動")
     tf = tf.upper()[0]
@@ -417,20 +421,23 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, save_timeframe(self.state, body["tf"], body["ma"], body["support"]))
             else:
                 self._json(404, {"error": "not found"})
-        except (ValueError, KeyError, PermissionError) as e:
+        except PermissionError as e:
+            self._json(403, {"error": str(e)})
+        except (ValueError, KeyError) as e:
             self._json(400, {"error": str(e)})
 
 
-def make_server(host: str, port: int, cache: Path, config: Path | None) -> ThreadingHTTPServer:
-    st = State(cache, config)
+def make_server(host: str, port: int, cache: Path, config: Path | None,
+                read_only: bool = False) -> ThreadingHTTPServer:
+    st = State(cache, config, read_only)
     H = type("BoundHandler", (Handler,), {"state": st})
     return ThreadingHTTPServer((host, port), H)
 
 
-def serve(host: str, port: int, cache: Path, config: Path | None) -> None:
-    srv = make_server(host, port, cache, config)
+def serve(host: str, port: int, cache: Path, config: Path | None, read_only: bool = False) -> None:
+    srv = make_server(host, port, cache, config, read_only)
     print(f"aimake-taiex web → http://{host}:{port}/   （Ctrl+C 停）")
-    print(f"  資料 {cache}；設定 {config or '（內建預設，無法存檔）'}")
+    print(f"  資料 {cache}；設定 {config or '（內建預設，無法存檔）'}{'；唯讀（不能存成預設）' if read_only else ''}")
     if host not in ("127.0.0.1", "localhost"):
         print("  ⚠ 綁在非本機介面：本服務沒有登入，請放在反向代理／隧道後面")
     try:

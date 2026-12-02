@@ -1,3 +1,0 @@
-# 台北時間 15:30 週一到週五（主機若是 UTC 請自行換算：07:30 UTC）
-CRON_TZ=Asia/Taipei
-30 15 * * 1-5  cd /opt/aimake-taiex && bash deploy/daily_update.sh >> output/cron.log 2>&1

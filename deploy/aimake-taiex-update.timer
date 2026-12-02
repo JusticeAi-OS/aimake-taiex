@@ -1,0 +1,11 @@
+# 週一到週五 台北 17:30（證交所收盤 13:30，當日資料下午陸續公布）。漏跑（關機）開機後補一次。
+[Unit]
+Description=aimake-taiex daily update timer
+
+[Timer]
+OnCalendar=Mon..Fri 17:30 Asia/Taipei
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

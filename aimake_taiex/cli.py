@@ -8,7 +8,7 @@
   aimake-taiex fetch-etf --code 0050 [--via urllib|curl]          # 證交所個股日資料＋配息（原始價、2010 起）
   aimake-taiex dca     --code 0050 [--amount 10000 | --shares 10] [--day 6] [--start 2010-01] [--end YYYY-MM-DD]
                        [--no-reinvest] [--fractional] [--fee-rate 0.001425] [--fee-discount 1] [--min-fee 1]
-  aimake-taiex web     [--host 127.0.0.1] [--port 8014] [--config strategy.json] [--cache data/taiex_daily.csv]
+  aimake-taiex web     [--host 127.0.0.1] [--port 8014] [--config strategy.json] [--cache data/taiex_daily.csv] [--read-only]
   aimake-taiex selftest                                           # 等同 pytest -q tests/
 
 python -m aimake_taiex ... 亦可。
@@ -151,7 +151,8 @@ def cmd_dca(args) -> int:
 
 def cmd_web(args) -> int:
     from .web.server import serve
-    serve(args.host, args.port, Path(args.cache), Path(args.config) if args.config else None)
+    serve(args.host, args.port, Path(args.cache), Path(args.config) if args.config else None,
+          read_only=args.read_only)
     return 0
 
 
@@ -232,6 +233,8 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("--port", type=int, default=8014)
     w.add_argument("--config", default="strategy.json")
     w.add_argument("--cache", default=str(data.CACHE))
+    w.add_argument("--read-only", action="store_true",
+                   help="不准從頁面寫回 strategy.json（給別人看的對外版用）；參數仍可在頁面上試算")
     w.set_defaults(func=cmd_web)
 
     t = sub.add_parser("selftest", help="跑 tests/")

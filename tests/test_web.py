@@ -154,3 +154,33 @@ def test_dca_page_served(etf_server):
     with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/dca", timeout=10) as r:
         html = r.read().decode("utf-8")
     assert "定期定額" in html and "/static/dca.js" in html
+
+
+def test_read_only_refuses_save_with_403_and_leaves_config(cache):
+    p, cfg = cache
+    before = cfg.read_text()
+    st = web.State(p, cfg, read_only=True)
+    with pytest.raises(PermissionError):
+        web.save_timeframe(st, "M", [60, 120], 60)
+    assert cfg.read_text() == before
+    assert web.config_payload(st)["read_only"] is True
+    srv = web.make_server("127.0.0.1", 0, p, cfg, read_only=True)
+    t = threading.Thread(target=srv.serve_forever, daemon=True); t.start()
+    try:
+        port = srv.server_address[1]
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/config/timeframes", method="POST",
+                                     data=json.dumps({"tf": "M", "ma": [60, 120], "support": 60}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with pytest.raises(urllib.error.HTTPError) as ei:
+            urllib.request.urlopen(req, timeout=5)
+        assert ei.value.code == 403
+        assert cfg.read_text() == before
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/config", timeout=5) as r:
+            assert json.loads(r.read())["read_only"] is True
+    finally:
+        srv.shutdown(); srv.server_close()
+
+
+def test_default_server_is_not_read_only(cache):
+    p, cfg = cache
+    assert web.config_payload(web.State(p, cfg))["read_only"] is False

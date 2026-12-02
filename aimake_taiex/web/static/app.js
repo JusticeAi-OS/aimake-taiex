@@ -203,6 +203,10 @@
     buildCharts();
     const r = await fetch('/api/config'); state.defaults = await r.json();
     if (!state.defaults.data_last) { $('#coverage').innerHTML = `<span class="err">${state.defaults.coverage}</span>`; }
+    if (state.defaults.read_only) {
+      $('#save').hidden = true;
+      $('#save-note').textContent = '這個網址是唯讀版：參數可以改來試算（只存在你的瀏覽器），不能存成預設。';
+    }
     setTf('M');
   })();
 })();
