@@ -93,3 +93,17 @@ def test_resample_fills_rowwise_missing_ohl_from_close():
     assert len(m) == 2
     assert m.iloc[0]["low"] == 6400.0 and m.iloc[0]["high"] == 6418.43 and m.iloc[0]["open"] == 6400.0
     assert m.iloc[1]["low"] == 5988.06
+
+
+def test_daily_timeframe_fills_close_only_days():
+    """證交所 1999 前只有收盤：日線也要用收盤代開高低（否則圖畫不出來、回測整條 NaN）。"""
+    import numpy as np
+    import pandas as pd
+    from aimake_taiex.indicators import resample_ohlc
+    idx = pd.to_datetime(["1998-12-30", "1998-12-31", "1999-01-05"])
+    d = pd.DataFrame({"open": [np.nan, np.nan, 10.0], "high": [np.nan, np.nan, 12.0],
+                      "low": [np.nan, np.nan, 9.0], "close": [7.0, 8.0, 11.0]}, index=idx)
+    out = resample_ohlc(d, "D")
+    assert out.loc["1998-12-31"].tolist() == [8.0, 8.0, 8.0, 8.0]
+    assert out.loc["1999-01-05"].tolist() == [10.0, 12.0, 9.0, 11.0]
+    assert not out.isna().any().any()

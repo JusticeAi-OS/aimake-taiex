@@ -10,7 +10,7 @@
 
   // ── 圖表建立 ──────────────────────────────────────────────────────────
   const baseOpts = (extra) => Object.assign({
-    layout: { background: { color: '#fff' }, textColor: '#333', fontSize: 11 },
+    layout: { background: { color: '#fff' }, textColor: '#333', fontSize: 11, attributionLogo: false },  // 出處改在頁尾一行（授權要求）
     grid: { vertLines: { color: '#f0f0f0' }, horzLines: { color: '#f0f0f0' } },
     rightPriceScale: { borderColor: '#ddd' },
     timeScale: { borderColor: '#ddd', rightOffset: 3, minBarSpacing: 2 },

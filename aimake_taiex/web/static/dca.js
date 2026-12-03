@@ -55,7 +55,7 @@
   function buildChart() {
     chart = LC.createChart($('#chart'), {
       autoSize: true,   // 容器建立時可能還沒有寬度；交給 ResizeObserver 跟著容器走
-      layout: { background: { color: '#fff' }, textColor: '#333', fontSize: 11 },
+      layout: { background: { color: '#fff' }, textColor: '#333', fontSize: 11, attributionLogo: false },  // 出處改在頁角一行
       grid: { vertLines: { color: '#f0f0f0' }, horzLines: { color: '#f0f0f0' } },
       rightPriceScale: { borderColor: '#ddd' },
       // 每日一點、十幾年四千多點：預設每點至少 0.5px，700px 寬只塞得下最後四年，所以放寬

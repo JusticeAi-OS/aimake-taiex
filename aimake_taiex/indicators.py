@@ -22,6 +22,10 @@ def resample_ohlc(daily: pd.DataFrame, timeframe: str) -> pd.DataFrame:
     tf = timeframe.upper()
     if tf in ("D", "DAY", "DAILY"):
         out = daily.copy()
+        # 只有收盤的日子（證交所 1999 前）一樣用收盤代開高低：不然日線 K 棒有空值，圖畫不出來、
+        # 回測在空的開盤價成交整條變 NaN（2026-12-03 GX10 日線整片空白，實錘）
+        for c in ("open", "high", "low"):
+            out[c] = out[c].fillna(out["close"]) if c in out.columns else out["close"]
     else:
         rule = _MONTH_RULE if tf in ("M", "MONTH", "MONTHLY") else _WEEK_RULE if tf in ("W", "WEEK", "WEEKLY") else None
         if rule is None:

@@ -148,7 +148,7 @@
   function buildChart() {
     chart = LC.createChart($('#chart'), {
       autoSize: true,
-      layout: { background: { color: '#fff' }, textColor: '#333', fontSize: 11 },
+      layout: { background: { color: '#fff' }, textColor: '#333', fontSize: 11, attributionLogo: false },  // 出處改在頁角一行
       grid: { vertLines: { color: '#f0f0f0' }, horzLines: { color: '#f0f0f0' } },
       rightPriceScale: { borderColor: '#ddd', mode: LC.PriceScaleMode.Logarithmic },
       timeScale: { borderColor: '#ddd', minBarSpacing: 0.02 },
